@@ -5,7 +5,7 @@
 // already at full speed and the circuit ahead is unfinished: gap zones
 // where the tarmac stops, each signed with the tile shape it wants.
 // The player holds a hand of three road tiles — straight slab, left and
-// right bends, boost strip, launch ramp — spends ink to lay one into
+// right bends, boost strip, launch ramp, portal tile — spends ink to lay one into
 // the gap ahead, and lives with the result: perfect bends chain drift
 // boosts, a wrong-way bend wobbles, no tile means bouncing across the
 // rough, and a tile laid too early also helps the seven rivals behind.
@@ -35,7 +35,7 @@ const ENTRY = {
   mechanism: "You don't steer the kart. You lay the road under it: fill the gaps ahead from a hand of road tiles while your kart charges at full speed.",
   tracks: ['Sunny Meadows', 'Sunset Dunes', 'Neon Harbor'],
   controls: '1/2/3 pick a road tile, R flips a bend, click a gap or Space to lay it, A/D nudges your lane, E uses the item, P pause, M mute',
-  systems: 'tile hand + ink economy, gap-shape matching, drift chains, free boost/ramp pads, 7 rubber-banded AI rivals, item crates with comeback weighting, oil/shield/magnet, coins, minimap, standings tower, stars and championship points',
+  systems: 'tile hand + ink economy, gap-shape matching, drift chains, free boost/ramp/portal pads (portal tiles blink you over gaps), best-lap ghost kart with live delta, per-lap weather (tailwind / oil rain / ink fountain), 7 rubber-banded AI rivals, item crates with comeback weighting, oil/shield/magnet, coins, minimap, standings tower, stars and championship points',
 };
 
 function listFiles(dir: string, prefix = ''): string[] {

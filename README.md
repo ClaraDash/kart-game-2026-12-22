@@ -15,7 +15,7 @@ of road. Your kart is already at full speed and it is not slowing down;
 the circuit ahead is unfinished, its tarmac stopping dead at red-rimmed
 **gaps**, each signed with the tile shape it wants. You hold three road
 tiles — **Straight Slab, Left Bend, Right Bend, Boost Strip, Launch
-Ramp** — pick one with 1/2/3 (R flips a bend), and click the gap to lay
+Ramp, Portal Tile** — pick one with 1/2/3 (R flips a bend), and click the gap to lay
 it before your kart arrives. Match the shape and the fit is PERFECT:
 perfect bends chain **drift boosts**, a perfect ramp launches you over
 the hole, a perfect boost strip is full send. Lay a wrong-way bend and
@@ -44,6 +44,17 @@ and a championship table across all three circuits.
   many metres you have left to decide.
 - **Free pads** — boost strips and ramps can also be laid on plain road
   as pads for a shortcut burst… that rivals can use too.
+- **Portal tiles** — rare and violet. Laid in any gap they blink you
+  clean over it (one gap per circuit even asks for a portal by sign);
+  laid on plain road they are a 260-metre shortcut — for whoever
+  crosses first, rival included. Lay late, lay true.
+- **Best-lap ghost** — every lap you drive is recorded; your fastest
+  comes back next lap as a translucent ghost kart racing beside you,
+  with a live metre delta in the HUD. Beat the road you laid last time.
+- **Lap weather** — each lap rolls a track event, announced by banner:
+  a **tailwind** lifting every kart's top speed, an **oil rain**
+  slicking the road ahead of the leader, or an **ink fountain**
+  refilling your laying ink 2.6× faster.
 - **Drift chains** — consecutive perfect bends multiply the boost.
   Break the chain with a rough fit and it is gone.
 - **Items** — drive through ? crates: **Turbo Berry** (speed),
@@ -55,8 +66,8 @@ and a championship table across all three circuits.
   nerve holds.
 - **The shell** — title with a live demo race, track cards, how-to-play,
   countdown on the grid, pause, results podium with stars, your race
-  story (tiles laid, perfect fits, best drift chain, coins) and
-  championship points.
+  story (tiles laid, perfect fits, best drift chain, portals blinked,
+  best lap, ghost beaten, lap weather, coins) and championship points.
 - **Sound** — all synthesized with WebAudio: the puttering engine, the
   thunk of a tile landing, drift squeals, coin chimes, item jingles and
   the finish fanfare. No audio files, no network, no libraries: canvas

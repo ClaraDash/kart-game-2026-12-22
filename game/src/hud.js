@@ -1,17 +1,20 @@
 // hud.js — the dashboard and the shell screens of Lay the Road 《铺路狂飙》.
 //
 // In-race: the mechanism banner across the top, POS / LAP / time / coins /
-// speed, a live minimap with all eight karts, the standings tower, the
-// next-gap callout naming the tile shape wanted and how far away the hole
-// is, the held item, the ink meter, and the three-card road-tile hand
-// along the bottom — the hand IS the steering wheel in this game.
+// speed, the lap-weather chip and the best-lap ghost delta, a live
+// minimap with all eight karts, the standings tower, the next-gap callout
+// naming the tile shape wanted and how far away the hole is, the held
+// item, the ink meter, and the three-card road-tile hand along the
+// bottom — the hand IS the steering wheel in this game.
 // Shell: title with the slogan and track cards, how-to-play, countdown,
-// pause, and the results podium with stars and championship points.
+// pause, and the results podium with stars, the full race story (tiles,
+// perfect fits, drift chain, portals, best lap, ghost, weather) and
+// championship points.
 
 import { clampNum } from './rng.js';
 import { TRACKS, TILE_NAMES, lapDelta } from './tracks.js';
-import { LAPS, INK_MAX, INK_COST, ITEMS, POINTS_TABLE, standings,
-  playerPosition, nextGap, starsFor } from './sim.js';
+import { LAPS, INK_MAX, INK_COST, ITEMS, POINTS_TABLE, WEATHER, standings,
+  playerPosition, nextGap, starsFor, bestLapTime } from './sim.js';
 import { rrPath, drawTileIcon, VIEW_W, VIEW_H } from './render.js';
 
 export const SLOGAN = "YOU DON'T STEER THE KART. YOU LAY THE ROAD UNDER IT.";
@@ -58,20 +61,27 @@ function drawHand(ctx, race, time) {
     ctx.translate(0, lift);
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     rrPath(ctx, r.x + 4, r.y + 8, r.w, r.h, 16); ctx.fill();
-    ctx.fillStyle = selected ? '#fff8e6' : '#e9edf5';
+    // portal cards get a violet tint so the rare tile reads at a glance
+    ctx.fillStyle = kind === 'portal'
+      ? (selected ? '#f3e8ff' : '#e2d4fb')
+      : (selected ? '#fff8e6' : '#e9edf5');
     rrPath(ctx, r.x, r.y, r.w, r.h, 16); ctx.fill();
-    ctx.strokeStyle = selected ? '#ffd23f' : 'rgba(20,24,36,0.35)';
+    ctx.strokeStyle = kind === 'portal' ? '#a855f7'
+      : selected ? '#ffd23f' : 'rgba(20,24,36,0.35)';
     ctx.lineWidth = selected ? 6 : 2.5;
     rrPath(ctx, r.x, r.y, r.w, r.h, 16); ctx.stroke();
     if (!afford) { ctx.fillStyle = 'rgba(90,96,112,0.45)'; rrPath(ctx, r.x, r.y, r.w, r.h, 16); ctx.fill(); }
     drawTileIcon(ctx, kind, r.x + r.w / 2, r.y + 52, 78, 78);
-    text(ctx, TILE_NAMES[kind], r.x + r.w / 2, r.y + 102, 15, '#22252d', 'center', 800);
+    text(ctx, TILE_NAMES[kind], r.x + r.w / 2, r.y + 102, 15,
+      kind === 'portal' ? '#6d28d9' : '#22252d', 'center', 800);
     // key badge
     ctx.fillStyle = selected ? '#e64545' : '#22252d';
     ctx.beginPath(); ctx.arc(r.x + 17, r.y + 17, 13, 0, 7); ctx.fill();
     text(ctx, String(i + 1), r.x + 17, r.y + 18, 15, '#ffffff', 'center', 900);
     if (kind === 'curveL' || kind === 'curveR')
       text(ctx, 'R flips', r.x + r.w - 8, r.y + 16, 12, '#8a6d1d', 'right', 800);
+    if (kind === 'portal')
+      text(ctx, 'blink!', r.x + r.w - 8, r.y + 16, 12, '#6d28d9', 'right', 800);
     ctx.restore();
   });
   // ink meter under the hand label
@@ -79,11 +89,14 @@ function drawHand(ctx, race, time) {
   ctx.fillStyle = 'rgba(18,22,36,0.7)';
   rrPath(ctx, bx, by, bw, 13, 7); ctx.fill();
   const frac = race.ink / INK_MAX;
-  ctx.fillStyle = frac * INK_MAX >= INK_COST ? '#37e0ff' : '#e64545';
+  ctx.fillStyle = race.weather.kind === 'inkfountain' ? '#c084fc'
+    : frac * INK_MAX >= INK_COST ? '#37e0ff' : '#e64545';
   if (frac > 0.02) { rrPath(ctx, bx + 2, by + 2, (bw - 4) * frac, 9, 5); ctx.fill(); }
   text(ctx, 'INK', bx - 8, by + 7, 13, '#ffffff', 'right', 900);
   if (race.cooldown > 0)
     text(ctx, 'laying…', bx + bw + 10, by + 7, 13, '#ffd23f', 'left', 800);
+  else if (race.weather.kind === 'inkfountain')
+    text(ctx, '⛲ 2.6×', bx + bw + 10, by + 7, 13, '#c084fc', 'left', 800);
 }
 
 function drawMinimap(ctx, race) {
@@ -106,11 +119,21 @@ function drawMinimap(ctx, race) {
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   });
   ctx.closePath(); ctx.stroke();
-  // gaps as red ticks, filled as green
+  // gaps as red ticks, filled as green (portal-filled as violet)
   for (const gap of race.gaps) {
     const p = samples[Math.floor(gap.sStart / race.track.length * samples.length) % samples.length];
-    ctx.fillStyle = gap.placed ? '#37c978' : '#e64545';
+    ctx.fillStyle = !gap.placed ? '#e64545'
+      : gap.placed.kind === 'portal' ? '#c084fc' : '#37c978';
     ctx.beginPath(); ctx.arc(ox + p.x * sc, oy + p.y * sc, 4.5, 0, 7); ctx.fill();
+  }
+  // the ghost rides the minimap too, a pale ring
+  const ghost = race.ghost;
+  if (ghost.best && ghost.delta !== null) {
+    const gs = ((race.player.s - ghost.delta) % race.track.length + race.track.length) % race.track.length;
+    const idx = Math.floor(gs / race.track.length * samples.length) % samples.length;
+    const p = samples[idx];
+    ctx.strokeStyle = '#bfefff'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(ox + p.x * sc, oy + p.y * sc, 6, 0, 7); ctx.stroke();
   }
   for (const kart of race.karts) {
     const idx = Math.floor((((kart.s / race.track.length) % 1) + 1) % 1 * samples.length);
@@ -147,6 +170,36 @@ function drawStandings(ctx, race) {
   });
 }
 
+// The two new systems get one stacked chip each under the timing block:
+// this lap's weather, and how far ahead/behind your best-lap ghost is.
+function drawWeatherGhost(ctx, race) {
+  const x = 16, w = 196;
+  const wdef = WEATHER[race.weather.kind];
+  panel(ctx, x, 318, w, 56,
+    race.weather.kind === 'oilrain' ? 'rgba(44,32,84,0.85)' : 'rgba(18,22,36,0.78)');
+  text(ctx, `${wdef.icon} LAP ${Math.min(race.player.lap, LAPS)}: ${wdef.name.toUpperCase()}`,
+    x + 14, 336, 14.5, '#ffffff', 'left', 900);
+  text(ctx, wdef.blurb, x + 14, 358, 12.5, 'rgba(255,255,255,0.8)', 'left', 600);
+
+  panel(ctx, x, 384, w, 56, 'rgba(16,38,58,0.82)');
+  const ghost = race.ghost;
+  if (!ghost.best) {
+    text(ctx, '👻 BEST-LAP GHOST', x + 14, 402, 14.5, '#bfefff', 'left', 900);
+    text(ctx, 'Finish a lap to summon it.', x + 14, 424, 12.5,
+      'rgba(255,255,255,0.8)', 'left', 600);
+  } else if (ghost.delta === null) {
+    text(ctx, '👻 GHOST IS HOME', x + 14, 402, 14.5, '#bfefff', 'left', 900);
+    text(ctx, `Best lap ${formatTime(ghost.best.lapTime)} — chase it!`,
+      x + 14, 424, 12.5, 'rgba(255,255,255,0.8)', 'left', 600);
+  } else {
+    const ahead = ghost.delta >= 0;
+    text(ctx, `👻 GHOST ${ahead ? '+' : ''}${Math.round(ghost.delta)}m`,
+      x + 14, 402, 17, ahead ? '#37c978' : '#ff8fab', 'left', 900);
+    text(ctx, ahead ? 'You lead your best lap!' : 'Your best lap leads you…',
+      x + 14, 424, 12.5, 'rgba(255,255,255,0.8)', 'left', 600);
+  }
+}
+
 export function drawHud(ctx, race, ui = {}) {
   const time = ui.time ?? race.time;
   const pos = playerPosition(race);
@@ -171,6 +224,7 @@ export function drawHud(ctx, race, ui = {}) {
   text(ctx, `🪙 ${race.player.coins}`, 34, 256, 21, '#ffd23f');
   const kmh = Math.round(race.player.speed * 0.42);
   text(ctx, `${kmh} km/h`, 34, 286, 21, race.player.boostT > 0 ? '#ff9f1c' : '#ffffff');
+  drawWeatherGhost(ctx, race);
   // held item
   panel(ctx, 16, VIEW_H - 150, 196, 132);
   text(ctx, 'ITEM  [E]', 34, VIEW_H - 128, 15, 'rgba(255,255,255,0.75)');
@@ -240,7 +294,10 @@ export function drawCountdown(ctx, race) {
   ctx.font = '800 23px system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(18,22,36,0.9)';
-  const sub = 'Your kart drives itself. Your hand lays the road. Fill every gap!';
+  const wdef = WEATHER[race.weather.kind];
+  const sub = race.weather.kind === 'calm'
+    ? 'Your kart drives itself. Your hand lays the road. Fill every gap!'
+    : `Lap 1 weather: ${wdef.icon} ${wdef.name} — ${wdef.blurb}`;
   ctx.strokeText(sub, VIEW_W / 2, 278);
   ctx.fillStyle = '#ffffff';
   ctx.fillText(sub, VIEW_W / 2, 278);
@@ -250,27 +307,29 @@ export function drawCountdown(ctx, race) {
 export function drawPause(ctx) {
   ctx.fillStyle = 'rgba(10,12,24,0.62)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  panel(ctx, VIEW_W / 2 - 260, 210, 520, 300);
-  text(ctx, 'PAUSED', VIEW_W / 2, 262, 48, '#ffd23f', 'center', 900);
-  text(ctx, SLOGAN, VIEW_W / 2, 312, 16, '#ffffff', 'center', 800);
+  panel(ctx, VIEW_W / 2 - 260, 188, 520, 344);
+  text(ctx, 'PAUSED', VIEW_W / 2, 240, 48, '#ffd23f', 'center', 900);
+  text(ctx, SLOGAN, VIEW_W / 2, 290, 16, '#ffffff', 'center', 800);
   const lines = [
     '1 / 2 / 3 — pick a road tile      R — flip a bend',
     'Click a gap (or Space) — lay the tile',
     'A / D or ← / → — nudge your lane',
     'E — use item      P — resume      M — mute',
     'Match the shape a gap wants for drift boosts.',
+    '🌀 Portal tiles blink you over a gap — or up the road.',
+    '👻 Race your best-lap ghost; watch the weather chip.',
     'Lay late: a tile you lay also helps rivals!',
   ];
   lines.forEach((line, i) =>
-    text(ctx, line, VIEW_W / 2, 356 + i * 27, 17, 'rgba(255,255,255,0.92)', 'center', 600));
+    text(ctx, line, VIEW_W / 2, 332 + i * 26, 17, 'rgba(255,255,255,0.92)', 'center', 600));
 }
 
 export function drawHelp(ctx) {
   ctx.fillStyle = 'rgba(10,12,24,0.72)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  panel(ctx, VIEW_W / 2 - 430, 66, 860, 588);
-  text(ctx, 'HOW TO LAY THE ROAD', VIEW_W / 2, 112, 40, '#ffd23f', 'center', 900);
-  text(ctx, SLOGAN, VIEW_W / 2, 152, 19, '#ffffff', 'center', 900);
+  panel(ctx, VIEW_W / 2 - 430, 52, 860, 616);
+  text(ctx, 'HOW TO LAY THE ROAD', VIEW_W / 2, 96, 40, '#ffd23f', 'center', 900);
+  text(ctx, SLOGAN, VIEW_W / 2, 134, 19, '#ffffff', 'center', 900);
   const rows = [
     ['🛣️', 'The circuits are unfinished. Red-rimmed GAPS stop the tarmac dead,',
       'each with a sign naming the tile shape it wants.'],
@@ -278,20 +337,24 @@ export function drawHelp(ctx) {
       'the gap — or press Space to lay into the next gap. Ink limits your pace.'],
     ['🎯', 'Exact match = PERFECT. Perfect bends chain DRIFT BOOSTS; a perfect',
       'ramp launches you; a wrong-way bend wobbles; no tile = rough bouncing.'],
-    ['🚀', 'Boost strips and ramps can also be laid on plain road as pads —',
-      'but rivals can use your road too. Lay late, lay true.'],
+    ['🌀', 'PORTAL tiles are rare: laid in any gap they blink you clean over it,',
+      'laid on plain road they are a 260m shortcut — for rivals too. Lay late!'],
+    ['👻', 'Your best lap returns as a GHOST kart racing beside you next lap.',
+      'The HUD shows your metre delta — beat the road you laid last time.'],
+    ['🌦️', 'Every lap rolls WEATHER: tailwind speed, oil rain slicks, or an',
+      'ink fountain refilling your ink 2.6× faster. Watch the chip, adapt.'],
     ['❓', 'Drive through ? crates for items: Turbo Berry, Slick Oil,',
       'Bubble Shield, Coin Magnet. Coins and stars reward the brave line.'],
     ['🏁', '3 laps, 8 karts. A/D only nudges your lane — your hand is the',
       'steering wheel. Finish first across all 3 tracks for the cup.'],
   ];
   rows.forEach((row, i) => {
-    const y = 208 + i * 62;
-    text(ctx, row[0], VIEW_W / 2 - 380, y + 12, 34, '#ffffff', 'center');
-    text(ctx, row[1], VIEW_W / 2 - 336, y, 19, '#ffffff', 'left', 700);
-    text(ctx, row[2], VIEW_W / 2 - 336, y + 27, 19, 'rgba(255,255,255,0.85)', 'left', 600);
+    const y = 178 + i * 54;
+    text(ctx, row[0], VIEW_W / 2 - 380, y + 12, 32, '#ffffff', 'center');
+    text(ctx, row[1], VIEW_W / 2 - 336, y, 18, '#ffffff', 'left', 700);
+    text(ctx, row[2], VIEW_W / 2 - 336, y + 25, 18, 'rgba(255,255,255,0.85)', 'left', 600);
   });
-  text(ctx, 'Enter / Esc — back', VIEW_W / 2, 622, 18, '#7df9ff', 'center', 800);
+  text(ctx, 'Enter / Esc — back', VIEW_W / 2, 634, 18, '#7df9ff', 'center', 800);
 }
 
 // Track-card geometry for the title screen (shared with app.js clicks).
@@ -325,13 +388,13 @@ export function drawTitle(ctx, ui) {
   ctx.fillStyle = '#e64545';
   rrPath(ctx, VIEW_W / 2 - 470, 222, 940, 46, 23); ctx.fill();
   text(ctx, SLOGAN, VIEW_W / 2, 246, 24, '#ffffff', 'center', 900);
-  text(ctx, 'Your kart is already at full speed. The road ahead is missing. Your hand of tiles is the steering wheel.',
+  text(ctx, 'Your kart is at full speed, the road is missing, and your best lap haunts you as a ghost. Lay true.',
     VIEW_W / 2, 298, 19, '#ffffff', 'center', 700);
   // three verbs
   const verbs = [
     ['🃏 PICK', 'a tile from your hand'],
     ['🛣️ LAY', 'it into the gap ahead'],
-    ['🔥 DRIFT', 'perfect bends chain boosts'],
+    ['🌀 BLINK', 'portal tiles skip the hole'],
   ];
   verbs.forEach(([head, sub], i) => {
     const x = VIEW_W / 2 + (i - 1) * 330;
@@ -430,23 +493,29 @@ export function drawResults(ctx, race, ui = {}) {
     text(ctx, `+${POINTS_TABLE[i]} pts`, tx + 262, ry, 16, '#7df9ff');
   });
   const p = race.player;
+  const weatherStory = race.weatherLog.length
+    ? race.weatherLog.map((w) => WEATHER[w.kind].icon).join(' ')
+    : '—';
   const story = [
     ['Your race', ''],
     ['Time', formatTime(p.finishTime)],
+    ['Best lap', formatTime(bestLapTime(race))],
     ['Tiles laid', String(p.tilesLaid)],
     ['Perfect fits', String(p.perfects)],
     ['Best drift chain', `×${p.bestChain}`],
+    ['🌀 Portals blinked', String(p.portalsUsed)],
+    ['👻 Ghost beaten', `${race.ghost.beaten}×`],
+    ['Lap weather', weatherStory],
     ['Coins', String(p.coins)],
   ];
-  story.forEach(([label, value], i) => {
-    const ry = 446 + i * 27;
-    text(ctx, label, VIEW_W / 2 - 430, ry, 18,
-      i === 0 ? '#ffd23f' : 'rgba(255,255,255,0.85)', 'left', i === 0 ? 900 : 700);
-    text(ctx, value, VIEW_W / 2 - 190, ry, 18, '#ffffff', 'right', 800);
-  });
   if (ui.championship)
-    text(ctx, `🏆 Championship — YOU: ${ui.championship.points[0] ?? 0} pts`,
-      VIEW_W / 2 - 430, 446 + story.length * 27 + 8, 18, '#ffd23f');
+    story.push(['🏆 Championship', `${ui.championship.points[0] ?? 0} pts`]);
+  story.forEach(([label, value], i) => {
+    const ry = 434 + i * 18.5;
+    text(ctx, label, VIEW_W / 2 - 430, ry, 16.5,
+      i === 0 ? '#ffd23f' : 'rgba(255,255,255,0.85)', 'left', i === 0 ? 900 : 700);
+    text(ctx, value, VIEW_W / 2 - 190, ry, 16.5, '#ffffff', 'right', 800);
+  });
   text(ctx, 'ENTER — next track      R — race again      Esc — title',
     VIEW_W / 2, 652, 19, '#7df9ff', 'center', 800);
 }

@@ -4,12 +4,21 @@
 // the player lays the road under it. Each circuit is unfinished — gap
 // zones where the tarmac stops, each wanting a tile shape. The player
 // holds a hand of three road tiles (straight / left bend / right bend /
-// boost strip / launch ramp), spends ink to lay one into a gap ahead (or
-// drops a boost/ramp pad on plain road), and lives with the result:
-// a perfect match chains drift boosts, a rough tile scrubs speed, and no
-// tile at all means bouncing across the rough until the road resumes.
+// boost strip / launch ramp / portal tile), spends ink to lay one into a
+// gap ahead (or drops a boost/ramp/portal pad on plain road), and lives
+// with the result: a perfect match chains drift boosts, a rough tile
+// scrubs speed, a portal tile blinks the kart clean over the hole, and
+// no tile at all means bouncing across the rough until the road resumes.
 // Seven AI rivals race the same spline with rubber-banding, mistakes,
 // item boxes, oil slicks and comebacks of their own.
+//
+// Two systems ride on top of the road-laying:
+//   * BEST-LAP GHOST — every lap you drive is recorded; your fastest lap
+//     comes back next lap as a translucent ghost kart racing beside you,
+//     with a live metre delta in the HUD. Beat your own road.
+//   * LAP WEATHER — each lap rolls a track event: a tailwind that lifts
+//     every kart, an oil rain that slicks the road ahead of the leader,
+//     or an ink fountain that refills your laying ink at double speed.
 
 import { makeRng, clampNum } from './rng.js';
 import { TRACKS, buildTrack, pointAt, lapDelta } from './tracks.js';
@@ -22,6 +31,9 @@ export const INK_REGEN = 15;         // per second
 export const PLACE_COOLDOWN = 0.35;
 export const PLACE_REACH = 950;      // how far ahead a tile may be laid
 export const POINTS_TABLE = [10, 8, 6, 5, 4, 3, 2, 1];
+export const PORTAL_PAD_JUMP = 260;  // arc units a portal pad blinks you
+export const PORTAL_GAP_JUMP = GAP_LEN + 170;
+export const GHOST_SAMPLE_DT = 0.1;  // ghost recording rate (seconds)
 
 export const RACERS = [
   { name: 'YOU', color: '#ffcf3f', helmet: '#e64545', suit: '#2456c8' },
@@ -41,6 +53,17 @@ export const ITEMS = {
   magnet: { name: 'Coin Magnet', blurb: 'Coins come to you' },
 };
 
+// Per-lap track weather. One is rolled at the start of every lap and
+// announced with a banner; the HUD chip keeps it on screen all lap.
+export const WEATHER = {
+  calm:        { name: 'Calm Skies',   icon: '☀️', blurb: 'Just you and the road.' },
+  tailwind:    { name: 'Tailwind',     icon: '💨', blurb: 'Every kart +7% top speed.' },
+  oilrain:     { name: 'Oil Rain',     icon: '🌧️', blurb: 'Slicks rain down ahead!' },
+  inkfountain: { name: 'Ink Fountain', icon: '⛲', blurb: 'Ink refills 2.6× faster.' },
+};
+const WEATHER_ROLL = ['calm', 'tailwind', 'oilrain', 'inkfountain',
+  'tailwind', 'inkfountain', 'oilrain', 'calm'];
+
 // Comeback-weighted item table by race position (1st .. 8th).
 const ITEM_TABLE = [
   ['oil', 'shield', 'oil', 'shield'],
@@ -53,15 +76,19 @@ const ITEM_TABLE = [
   ['berry', 'berry', 'berry', 'magnet'],
 ];
 
+// The road crew's tile bag. Portal tiles are rare and precious: laid in a
+// gap they blink you clean over it, laid on plain road they are a
+// 260-metre shortcut — for whoever crosses them first, rival included.
 const TILE_DRAW = ['straight', 'curveL', 'curveR', 'straight', 'curveL',
-  'curveR', 'boost', 'ramp', 'straight', 'boost'];
+  'curveR', 'boost', 'ramp', 'straight', 'boost', 'portal'];
 
 export function tileQuality(want, kind) {
   if (kind === want) return 'perfect';
+  if (kind === 'portal') return 'portal';
   if (kind === 'boost' || kind === 'ramp') return 'launch';
   if ((want === 'curveL' && kind === 'curveR') ||
       (want === 'curveR' && kind === 'curveL')) return 'wobble';
-  if (want === 'boost' || want === 'ramp') return 'plain';
+  if (want === 'boost' || want === 'ramp' || want === 'portal') return 'plain';
   return 'rough';
 }
 
@@ -78,6 +105,7 @@ function makeKart(i, rng) {
     laneSeed: rng.range(0, Math.PI * 2),
     mistakeT: rng.range(6, 16), wobbleT: 0, gapMark: -1, padMark: -1,
     driftChain: 0, bestChain: 0, tilesLaid: 0, perfects: 0,
+    portalsUsed: 0,
   };
 }
 
@@ -108,9 +136,20 @@ export function createRace(trackIndex = 0, seed = 1, opts = {}) {
     pads: [], oils: [],
     boxes: [], coins: [],
     message: '', messageT: 0, finalStandings: null,
+    // lap weather (rolled per lap) + the log the results story reads
+    weather: { kind: 'calm', lap: 1 }, weatherLog: [], weatherT: 3,
+    // best-lap ghost: recording of the lap in progress + the champion
+    ghost: {
+      recording: [], sampleT: 0, lapStartT: 0,
+      best: null,          // {lapTime, samples:[{t,s,lane}]}
+      delta: null,         // metres player is ahead of ghost (or null)
+      beaten: 0,           // times a lap beat the previous best
+    },
+    lapTimes: [],          // player's completed lap times, in order
   };
   resetPickups(race);
   for (let i = 0; i < 3; i++) race.hand.push(drawTile(race));
+  rollWeather(race, 1, { quiet: true });
   return race;
 }
 
@@ -128,6 +167,23 @@ function resetPickups(race) {
         lane: Math.sin(i / 5 * Math.PI) * 0.6 - 0.3,
         taken: false,
       });
+}
+
+// Roll the weather for a lap. Announced by banner unless quiet (lap 1 is
+// rolled before GO, so the HUD chip + countdown carry the news instead).
+export function rollWeather(race, lap, opts = {}) {
+  const kind = race.rng.pick(WEATHER_ROLL);
+  race.weather = { kind, lap };
+  race.weatherLog.push({ lap, kind });
+  race.weatherT = race.rng.range(2.5, 4.5);
+  race.events.push({ type: 'weather', kind, lap });
+  if (!opts.quiet && kind !== 'calm')
+    say(race, `${WEATHER[kind].icon} ${WEATHER[kind].name.toUpperCase()} — ${WEATHER[kind].blurb}`);
+  return kind;
+}
+
+export function inkRegenRate(race) {
+  return INK_REGEN * (race.weather.kind === 'inkfountain' ? 2.6 : 1);
 }
 
 // Draw a tile. Nearly half the time the road crew hands you exactly the
@@ -178,7 +234,7 @@ export function placeTile(race, index, gapId = null, atS = null) {
     gap.placed = { kind, quality, fresh: 1 };
     race.events.push({ type: 'place', gapId, kind, quality, s: gap.sStart });
   } else {
-    if (kind !== 'boost' && kind !== 'ramp')
+    if (kind !== 'boost' && kind !== 'ramp' && kind !== 'portal')
       return { ok: false, reason: 'pad-kind' };
     const d = lapDelta(race.track, race.player.s, atS ?? 0);
     if (d < 50 || d > PLACE_REACH) return { ok: false, reason: 'reach' };
@@ -238,6 +294,17 @@ function say(race, text) {
   race.messageT = 2.2;
 }
 
+// Blink a kart forward along the spline (portal tiles). Position, lane
+// and speed carry through; only the road between is skipped.
+function portalJump(race, kart, jump) {
+  kart.total += jump;
+  kart.s = ((kart.total % race.track.length) + race.track.length) % race.track.length;
+  kart.airT = Math.max(kart.airT, 0.45);
+  kart.boostT = Math.max(kart.boostT, 1.1);
+  kart.invulnT = Math.max(kart.invulnT, 0.6);
+  kart.portalsUsed++;
+}
+
 function crossGap(race, kart, gap) {
   if (kart.isPlayer) {
     const placed = gap.placed;
@@ -245,6 +312,16 @@ function crossGap(race, kart, gap) {
       kart.driftChain = 0;
       say(race, 'NO ROAD! Bouncing across the rough…');
       race.events.push({ type: 'offroad', gapId: gap.id });
+      return;
+    }
+    if (placed.kind === 'portal') {
+      // A portal tile swallows the whole gap, whatever shape it wanted.
+      if (placed.quality === 'perfect') kart.perfects++;
+      portalJump(race, kart, PORTAL_GAP_JUMP);
+      say(race, placed.quality === 'perfect'
+        ? '🌀 PERFECT PORTAL — blinked clean over!'
+        : '🌀 PORTAL! Skipped the gap entirely!');
+      race.events.push({ type: 'portal', gapId: gap.id });
       return;
     }
     if (placed.quality === 'perfect') {
@@ -290,6 +367,9 @@ function crossGap(race, kart, gap) {
       say(race, 'Road is road. Keep laying!');
       race.events.push({ type: 'clean' });
     }
+  } else if (gap.placed && gap.placed.kind === 'portal') {
+    // Your portal helps rivals too — a blink is a blink. Lay it late!
+    portalJump(race, kart, PORTAL_GAP_JUMP);
   } else if (!gap.placed && race.rng.chance(0.55)) {
     // Rivals have no road crew: an unfilled gap is rough for them too,
     // unless their nerve holds. A tile you laid helps everyone — lay late!
@@ -298,20 +378,80 @@ function crossGap(race, kart, gap) {
   }
 }
 
+// The player just crossed the line: bank the lap, crown or chase the
+// ghost, roll fresh weather, and fade last lap's hologram tiles.
+function completePlayerLap(race, newLap) {
+  const ghost = race.ghost;
+  const lapTime = race.time - ghost.lapStartT;
+  if (lapTime > 5) {                       // ignore posed/test teleports
+    race.lapTimes.push(lapTime);
+    if (!ghost.best || lapTime < ghost.best.lapTime) {
+      if (ghost.best) ghost.beaten++;
+      ghost.best = { lapTime, samples: ghost.recording.slice() };
+      race.events.push({ type: 'ghost-best', lapTime });
+    }
+  }
+  ghost.recording = [];
+  ghost.sampleT = 0;
+  ghost.lapStartT = race.time;
+  ghost.delta = null;
+  if (newLap <= LAPS) {
+    say(race, newLap === LAPS ? 'FINAL LAP — lay it like you mean it!' : `LAP ${newLap} — fresh gaps, fresh tiles!`);
+    race.events.push({ type: 'lap', lap: newLap });
+    for (const gap of race.gaps) gap.placed = null;
+    race.pads = [];
+    resetPickups(race);
+    rollWeather(race, newLap);
+  }
+}
+
+export function bestLapTime(race) {
+  return race.lapTimes.length ? Math.min(...race.lapTimes) : null;
+}
+
+// Where the best-lap ghost is right now, or null (no ghost yet, or the
+// ghost has already finished its lap and is waiting at the line).
+export function ghostAt(race) {
+  const ghost = race.ghost;
+  if (!ghost.best || race.player.finished) return null;
+  const t = race.time - ghost.lapStartT;
+  const samples = ghost.best.samples;
+  if (!samples.length || t > ghost.best.lapTime) return null;
+  let lo = 0, hi = samples.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (samples[mid].t <= t) lo = mid; else hi = mid - 1;
+  }
+  const a = samples[lo];
+  const b = samples[Math.min(lo + 1, samples.length - 1)];
+  const span = Math.max(1e-6, b.t - a.t);
+  const f = clampNum((t - a.t) / span, 0, 1);
+  const ds = lapDelta(race.track, a.s, b.s);
+  const L = race.track.length;
+  return {
+    s: (((a.s + ds * f) % L) + L) % L,
+    lane: a.lane + (b.lane - a.lane) * f,
+    t,
+  };
+}
+
 function stepKart(race, kart, dt, input) {
   const L = race.track.length;
   const here = pointAt(race.track, kart.s, kart.lane);
   const bend = Math.abs(here.curve);
+  // Lap weather bends everyone's top speed the same way.
+  const weatherMul = race.weather.kind === 'tailwind' ? 1.07 : 1;
+  const bendMul = race.weather.kind === 'oilrain' ? 1.8 : 1;
   let target;
   if (kart.isPlayer) {
-    target = 318 - bend * 26;
+    target = (318 - bend * 26 * bendMul) * weatherMul;
   } else {
-    target = 318 * kart.skill - bend * 34;
+    target = (318 * kart.skill - bend * 34 * bendMul) * weatherMul;
     const diff = race.player.total - kart.total;   // rubber band
     target *= 1 + clampNum(diff / 4200, -0.055, 0.075);
     if (kart.wobbleT > 0) target *= 0.72;
   }
-  if (kart.boostT > 0) target = Math.max(target, 468);
+  if (kart.boostT > 0) target = Math.max(target, 468 * weatherMul);
   if (kart.spinT > 0) target = 55;
   // Is the kart inside a gap zone right now?
   let inGap = null;
@@ -325,7 +465,6 @@ function stepKart(race, kart, dt, input) {
   kart.speed += clampNum(target - kart.speed, -accel * dt, accel * dt);
   if (kart.finished) kart.speed = Math.max(120, kart.speed - 60 * dt);
 
-  const prevTotal = kart.total;
   const prevS = kart.s;
   kart.total += kart.speed * dt;
   kart.s = ((kart.total % L) + L) % L;
@@ -333,6 +472,10 @@ function stepKart(race, kart, dt, input) {
   // Lane control: the player nudges, rivals wander and hunt item rows.
   if (kart.isPlayer) {
     kart.laneTarget = clampNum(kart.laneTarget + (input.laneDir || 0) * dt * 1.7, -0.85, 0.85);
+    // Oil rain makes the wheel greasy: a slow sideways wander to fight.
+    if (race.weather.kind === 'oilrain' && kart.spinT <= 0)
+      kart.laneTarget = clampNum(
+        kart.laneTarget + Math.sin(race.time * 1.7) * dt * 0.22, -0.85, 0.85);
   } else {
     kart.laneTarget = Math.sin(race.time * 0.35 + kart.laneSeed) * 0.55;
     for (const oil of race.oils) {
@@ -353,18 +496,26 @@ function stepKart(race, kart, dt, input) {
       crossGap(race, kart, gap);
     }
   }
-  // Free pads.
-  race.pads.forEach((pad, pi) => {
+  // Free pads (boost / ramp / portal) — first come, first served.
+  race.pads.forEach((pad) => {
     if (pad.usedBy.has(kart.id)) return;
     const before = lapDelta(race.track, prevS, pad.s);
     const after = lapDelta(race.track, kart.s, pad.s);
     if (before > 0 && after <= 0) {
       pad.usedBy.add(kart.id);
-      if (pad.kind === 'ramp') kart.airT = Math.max(kart.airT, 0.8);
-      kart.boostT = Math.max(kart.boostT, 1.35);
-      if (kart.isPlayer) {
-        say(race, pad.kind === 'ramp' ? 'Your ramp — airborne!' : 'Your boost strip!');
-        race.events.push({ type: 'boost' });
+      if (pad.kind === 'portal') {
+        portalJump(race, kart, PORTAL_PAD_JUMP);
+        if (kart.isPlayer) {
+          say(race, '🌀 PORTAL PAD — blinked up the road!');
+          race.events.push({ type: 'portal', pad: true });
+        }
+      } else {
+        if (pad.kind === 'ramp') kart.airT = Math.max(kart.airT, 0.8);
+        kart.boostT = Math.max(kart.boostT, 1.35);
+        if (kart.isPlayer) {
+          say(race, pad.kind === 'ramp' ? 'Your ramp — airborne!' : 'Your boost strip!');
+          race.events.push({ type: 'boost' });
+        }
       }
     }
   });
@@ -428,14 +579,7 @@ function stepKart(race, kart, dt, input) {
   const newLap = Math.floor(Math.max(0, kart.total) / L) + 1;
   if (newLap > kart.lap && kart.total > 0) {
     kart.lap = newLap;
-    if (kart.isPlayer && newLap <= LAPS) {
-      say(race, newLap === LAPS ? 'FINAL LAP — lay it like you mean it!' : `LAP ${newLap} — fresh gaps, fresh tiles!`);
-      race.events.push({ type: 'lap', lap: newLap });
-      // Hologram tiles fade between laps; the road must be laid again.
-      for (const gap of race.gaps) gap.placed = null;
-      race.pads = [];
-      resetPickups(race);
-    }
+    if (kart.isPlayer) completePlayerLap(race, newLap);
   }
   if (!kart.finished && kart.total >= LAPS * L) {
     kart.finished = true;
@@ -446,7 +590,6 @@ function stepKart(race, kart, dt, input) {
       finishRace(race);
     }
   }
-  void prevTotal;
 }
 
 function finishRace(race) {
@@ -483,12 +626,15 @@ export function stepRace(race, dt, input = {}) {
     if (race.countT <= 0) {
       race.phase = 'race';
       race.events.push({ type: 'go' });
-      say(race, 'GO! Lay the road under your kart!');
+      const w = WEATHER[race.weather.kind];
+      say(race, race.weather.kind === 'calm'
+        ? 'GO! Lay the road under your kart!'
+        : `GO! ${w.icon} ${w.name} this lap — ${w.blurb}`);
     }
     return race;
   }
   race.time += dt;
-  race.ink = Math.min(INK_MAX, race.ink + INK_REGEN * dt);
+  race.ink = Math.min(INK_MAX, race.ink + inkRegenRate(race) * dt);
   race.cooldown = Math.max(0, race.cooldown - dt);
   race.messageT = Math.max(0, race.messageT - dt);
   for (const gap of race.gaps) if (gap.placed) gap.placed.fresh = Math.max(0, gap.placed.fresh - dt * 1.4);
@@ -498,6 +644,20 @@ export function stepRace(race, dt, input = {}) {
   }
   for (const oil of race.oils) oil.age += dt;
   race.oils = race.oils.filter((o) => o.age < 26);
+  // Oil rain: slicks patter down on the road ahead of the leader.
+  if (race.weather.kind === 'oilrain' && race.phase === 'race') {
+    race.weatherT -= dt;
+    if (race.weatherT <= 0) {
+      race.weatherT = race.rng.range(3.2, 5.2);
+      const leader = standings(race)[0];
+      const ahead = race.rng.range(420, 980);
+      race.oils.push({
+        s: ((leader.s + ahead) % race.track.length + race.track.length) % race.track.length,
+        lane: race.rng.range(-0.7, 0.7), owner: -1, age: 0, rain: true,
+      });
+      race.events.push({ type: 'oil-rain' });
+    }
+  }
   for (const kart of race.karts) {
     kart.boostT = Math.max(0, kart.boostT - dt);
     kart.spinT = Math.max(0, kart.spinT - dt);
@@ -522,6 +682,20 @@ export function stepRace(race, dt, input = {}) {
     }
   }
   for (const kart of race.karts) stepKart(race, kart, dt, input);
+  // Record the player's lap for the ghost, and score the live delta.
+  if (race.phase === 'race' && !race.player.finished) {
+    const ghost = race.ghost;
+    ghost.sampleT += dt;
+    if (ghost.sampleT >= GHOST_SAMPLE_DT) {
+      ghost.sampleT = 0;
+      ghost.recording.push({
+        t: race.time - ghost.lapStartT,
+        s: race.player.s, lane: race.player.lane,
+      });
+    }
+    const at = ghostAt(race);
+    ghost.delta = at ? lapDelta(race.track, at.s, race.player.s) : null;
+  }
   if (race.events.length > 240) race.events.splice(0, race.events.length - 240);
   return race;
 }

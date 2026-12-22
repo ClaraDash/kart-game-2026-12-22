@@ -2,9 +2,10 @@
 //
 // Each preset builds a real race through the same sim the game plays,
 // then poses it: the cover frame (lap 2, POS 1/8, charging a just-laid
-// bend tile with the finish arch ahead and seven rivals behind), the
-// starting grid under the arch, a neon-harbour ramp launch on the final
-// lap, and the results podium. Real renders of the game's own code.
+// bend tile with the finish arch ahead, seven rivals and the best-lap
+// ghost behind, a portal tile in hand under a tailwind), the starting
+// grid under the arch, a neon-harbour ramp launch on the final lap, and
+// the results podium. Real renders of the game's own code.
 
 import { createRace, standings, POINTS_TABLE } from './sim.js';
 import { pointAt } from './tracks.js';
@@ -49,9 +50,26 @@ function shotCover() {
   for (const gap of race.gaps)
     if (!gap.placed) gap.placed = { kind: gap.want, quality: 'perfect', fresh: 0 };
   race.gaps[5].placed.fresh = 0.4;
-  race.hand = ['curveR', 'boost', 'ramp'];
+  race.hand = ['curveR', 'boost', 'portal'];
   race.selected = 1;
   race.ink = 68;
+  // lap-2 tailwind + the best-lap ghost trailing the player by ~90m:
+  // pose a recorded lap whose samples put the ghost just behind.
+  race.weather = { kind: 'tailwind', lap: 2 };
+  race.weatherLog = [{ lap: 1, kind: 'calm' }, { lap: 2, kind: 'tailwind' }];
+  race.lapTimes = [31.8];
+  const ghostSamples = [];
+  for (let i = 0; i <= 60; i++) {
+    const f = i / 60;
+    ghostSamples.push({
+      t: f * 31.8,
+      s: (f * L) % L,
+      lane: Math.sin(f * 9) * 0.35,
+    });
+  }
+  race.ghost.best = { lapTime: 31.8, samples: ghostSamples };
+  race.ghost.lapStartT = race.time - 31.8 * (0.912 * L - 42) / L;
+  race.ghost.delta = 42;
   race.message = 'DRIFT CHAIN ×2 — BOOST!';
   race.messageT = 2;
   clearFx();
@@ -111,9 +129,23 @@ function shotHarbor() {
   race.gaps[2].placed = { kind: 'ramp', quality: 'perfect', fresh: 0.9 };
   race.gaps[1].placed = { kind: 'curveL', quality: 'perfect', fresh: 0 };
   race.oils.push({ s: race.karts[2].s - 30, lane: race.karts[2].lane, owner: 0, age: 3 });
-  race.hand = ['curveR', 'straight', 'boost'];
+  race.hand = ['curveR', 'portal', 'boost'];
   race.selected = 0;
   race.ink = 41;
+  race.weather = { kind: 'inkfountain', lap: 3 };
+  race.weatherLog = [{ lap: 1, kind: 'tailwind' }, { lap: 2, kind: 'oilrain' },
+    { lap: 3, kind: 'inkfountain' }];
+  race.lapTimes = [34.2, 32.9];
+  race.player.portalsUsed = 1;
+  const harborGhost = [];
+  for (let i = 0; i <= 60; i++) {
+    const f = i / 60;
+    harborGhost.push({ t: f * 32.9, s: (f * L) % L, lane: Math.cos(f * 7) * 0.3 });
+  }
+  race.ghost.best = { lapTime: 32.9, samples: harborGhost };
+  race.ghost.lapStartT = race.time - 32.9 * (0.438 * L + 55) / L;
+  race.ghost.delta = -55;
+  race.ghost.beaten = 1;
   race.message = 'FINAL LAP — lay it like you mean it!';
   race.messageT = 2;
   clearFx();
@@ -146,6 +178,11 @@ function shotResults() {
   race.player.tilesLaid = 15;
   race.player.perfects = 10;
   race.player.bestChain = 4;
+  race.player.portalsUsed = 2;
+  race.lapTimes = [27.9, 25.6, 24.9];
+  race.ghost.beaten = 2;
+  race.weatherLog = [{ lap: 1, kind: 'tailwind' }, { lap: 2, kind: 'inkfountain' },
+    { lap: 3, kind: 'oilrain' }];
   race.phase = 'finished';
   race.finalStandings = standings(race);
   clearFx();

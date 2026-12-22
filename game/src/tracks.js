@@ -11,13 +11,14 @@
 import { clampNum } from './rng.js';
 
 export const ROAD_HALF = 78;          // half the tarmac width, world units
-export const TILE_KINDS = ['straight', 'curveL', 'curveR', 'boost', 'ramp'];
+export const TILE_KINDS = ['straight', 'curveL', 'curveR', 'boost', 'ramp', 'portal'];
 export const TILE_NAMES = {
   straight: 'Straight Slab',
   curveL: 'Left Bend',
   curveR: 'Right Bend',
   boost: 'Boost Strip',
   ramp: 'Launch Ramp',
+  portal: 'Portal Tile',
 };
 
 // gap: [fraction of lap, wanted tile kind]  (gap length is fixed in sim)
@@ -34,7 +35,7 @@ export const TRACKS = [
     points: [[0, -620], [520, -560], [760, -240], [640, 120], [820, 420],
       [430, 640], [40, 520], [-260, 700], [-640, 560], [-780, 160],
       [-560, -160], [-700, -480], [-340, -660]],
-    gaps: [[0.16, 'straight'], [0.34, 'curveR'], [0.52, 'boost'],
+    gaps: [[0.16, 'portal'], [0.34, 'curveR'], [0.52, 'boost'],
       [0.68, 'curveL'], [0.86, 'ramp']],
     itemRows: [0.08, 0.44, 0.78],
     coinArcs: [0.24, 0.60, 0.93],
@@ -52,7 +53,7 @@ export const TRACKS = [
       [760, 420], [380, 620], [60, 420], [-220, 680], [-620, 620],
       [-520, 240], [-820, -40], [-560, -380], [-760, -640], [-360, -760]],
     gaps: [[0.12, 'curveR'], [0.27, 'ramp'], [0.41, 'curveL'],
-      [0.55, 'straight'], [0.69, 'boost'], [0.82, 'curveR'], [0.93, 'curveL']],
+      [0.55, 'portal'], [0.69, 'boost'], [0.82, 'curveR'], [0.93, 'curveL']],
     itemRows: [0.06, 0.34, 0.62, 0.88],
     coinArcs: [0.19, 0.48, 0.76],
   },
@@ -69,7 +70,7 @@ export const TRACKS = [
       [560, 560], [140, 440], [-120, 720], [-560, 600], [-420, 220],
       [-840, 40], [-640, -340], [-820, -620], [-380, -720]],
     gaps: [[0.10, 'boost'], [0.23, 'curveL'], [0.36, 'ramp'],
-      [0.49, 'curveR'], [0.61, 'straight'], [0.74, 'curveL'],
+      [0.49, 'curveR'], [0.61, 'portal'], [0.74, 'curveL'],
       [0.85, 'boost'], [0.94, 'curveR']],
     itemRows: [0.05, 0.30, 0.56, 0.80],
     coinArcs: [0.17, 0.43, 0.68, 0.90],

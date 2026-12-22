@@ -4,14 +4,17 @@
 // ground, a kerbed tarmac ribbon with centre dashes, GAP zones where the
 // road stops dead (hazard teeth, broken edges, a floating sign naming the
 // tile shape wanted), the player's laid tiles glowing with a fresh-laid
-// outline, a translucent placement ghost, item crates, coin arcs, oil
-// slicks, a chequered finish arch, and eight big readable karts with
-// drivers, spoilers, boost flames and drift smoke. The camera rides
-// behind the player's kart, looking up the road the player must finish.
+// outline — including swirling purple PORTAL tiles — a translucent
+// placement ghost, the best-lap GHOST kart racing translucent beside you,
+// lap-weather atmosphere (tailwind streaks, oil-rain patter, ink-fountain
+// sparkles), item crates, coin arcs, oil slicks, a chequered finish arch,
+// and eight big readable karts with drivers, spoilers, boost flames and
+// drift smoke. The camera rides behind the player's kart, looking up the
+// road the player must finish.
 
 import { makeRng, clampNum } from './rng.js';
 import { ROAD_HALF, pointAt, lapDelta } from './tracks.js';
-import { GAP_LEN, nextGap } from './sim.js';
+import { GAP_LEN, nextGap, ghostAt } from './sim.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -30,16 +33,20 @@ export function rrPath(ctx, x, y, w, h, r) {
 const particles = [];
 const floaters = [];
 export function spawnFx(x, y, kind, color = '#ffd23f') {
-  const n = kind === 'confetti' ? 26 : kind === 'smoke' ? 5 : 12;
+  const n = kind === 'confetti' ? 26 : kind === 'smoke' ? 5 : kind === 'portal' ? 22 : 12;
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2;
-    const sp = kind === 'confetti' ? 60 + Math.random() * 190 : 30 + Math.random() * 120;
+    const sp = kind === 'confetti' ? 60 + Math.random() * 190
+      : kind === 'portal' ? 40 + Math.random() * 70
+      : 30 + Math.random() * 120;
     particles.push({
       x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (kind === 'confetti' ? 130 : 30),
       life: 0, ttl: kind === 'smoke' ? 0.7 : 0.9 + Math.random() * 0.5,
       size: kind === 'smoke' ? 9 + Math.random() * 10 : 3 + Math.random() * 5,
       color: kind === 'confetti'
-        ? ['#ffcf3f', '#ef5da8', '#37c978', '#4f83e3', '#ff7b54'][i % 5] : color,
+        ? ['#ffcf3f', '#ef5da8', '#37c978', '#4f83e3', '#ff7b54'][i % 5]
+        : kind === 'portal'
+          ? ['#c084fc', '#7df9ff', '#f0abfc', '#ffffff'][i % 4] : color,
       kind,
     });
   }
@@ -53,6 +60,7 @@ function stepFx(dt) {
     p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt;
     if (p.kind === 'confetti') p.vy += 260 * dt;
     if (p.kind === 'smoke') { p.vy -= 26 * dt; p.size += 16 * dt; }
+    if (p.kind === 'portal') { p.vx *= 0.92; p.vy = p.vy * 0.92 - 60 * dt; }
   }
   for (let i = particles.length - 1; i >= 0; i--)
     if (particles[i].life > particles[i].ttl) particles.splice(i, 1);
@@ -254,13 +262,31 @@ export function drawTileIcon(ctx, kind, x, y, w, h) {
     ctx.lineTo(u * 0.72, -u * 0.12); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(-u * 0.1, -u * 0.72, 7, 0, 7); ctx.fill();
+  } else if (kind === 'portal') {
+    // a swirling doorway: dark violet slab, glowing concentric rings,
+    // sparkles spiralling into a bright core
+    ctx.fillStyle = '#2a1450'; rrPath(ctx, -u * 0.85, -u, u * 1.7, u * 2, 8); ctx.fill();
+    const rings = [['#7c3aed', 0.78], ['#c084fc', 0.58], ['#7df9ff', 0.38]];
+    for (const [col, r] of rings) {
+      ctx.strokeStyle = col; ctx.lineWidth = u * 0.16;
+      ctx.beginPath(); ctx.ellipse(0, 0, u * r * 0.72, u * r, 0, 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.ellipse(0, 0, u * 0.16, u * 0.26, 0, 0, 7); ctx.fill();
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2 + 0.6;
+      ctx.fillStyle = i % 2 ? '#f0abfc' : '#7df9ff';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * u * 0.62, Math.sin(a) * u * 0.85, 3.2, 0, 7);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
 
 const TILE_FILL = {
   straight: '#69707e', curveL: '#69707e', curveR: '#69707e',
-  boost: '#20304d', ramp: '#7a5636',
+  boost: '#20304d', ramp: '#7a5636', portal: '#2a1450',
 };
 
 // A laid tile (or ghost) stretched over a stretch of road.
@@ -305,6 +331,26 @@ function drawTileSlab(ctx, race, sStart, len, kind, opts = {}) {
     ctx.beginPath();
     ctx.moveTo(0, -len / 2 + 8); ctx.lineTo(-34, -len / 2 + 44); ctx.lineTo(34, -len / 2 + 44);
     ctx.closePath(); ctx.fill();
+  } else if (kind === 'portal') {
+    // the doorway itself: pulsing rings across the whole slab, sparkles
+    // spiralling in — unmistakable at speed, and in a thumbnail
+    const pulse = 1 + Math.sin((opts.time ?? 0) * 5) * 0.06;
+    const rings = [['#7c3aed', 62], ['#c084fc', 46], ['#7df9ff', 30]];
+    for (const [col, r] of rings) {
+      ctx.strokeStyle = col; ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * pulse, Math.min(len / 2 - 6, r * 1.45) * pulse, 0, 0, 7);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.beginPath(); ctx.ellipse(0, 0, 13, 22, 0, 0, 7); ctx.fill();
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * Math.PI * 2 + (opts.time ?? 0) * 2.2;
+      ctx.fillStyle = i % 2 ? '#f0abfc' : '#7df9ff';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 56, Math.sin(a) * Math.min(len / 2 - 10, 74), 4, 0, 7);
+      ctx.fill();
+    }
   } else {
     ctx.fillStyle = '#f7f3e8';
     for (let i = 0; i < 3; i++) ctx.fillRect(-4, -len / 2 + 12 + i * (len / 3), 8, len / 5);
@@ -322,10 +368,12 @@ function drawTileSlab(ctx, race, sStart, len, kind, opts = {}) {
     }
   }
   ctx.restore();
-  // outline: gold for a fresh lay, cyan dashed for the ghost
+  // outline: gold for a fresh lay, cyan dashed for the ghost preview,
+  // violet glow for a portal
   ctx.save();
   if (opts.ghost) { ctx.strokeStyle = '#37e0ff'; ctx.setLineDash([12, 9]); ctx.lineWidth = 4; }
   else if (opts.fresh > 0) { ctx.strokeStyle = `rgba(255,210,63,${0.35 + opts.fresh * 0.65})`; ctx.lineWidth = 5; }
+  else if (kind === 'portal') { ctx.strokeStyle = 'rgba(192,132,252,0.9)'; ctx.lineWidth = 4; }
   else { ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2.5; }
   ctx.beginPath();
   ctx.moveTo(ptsL[0].x, ptsL[0].y);
@@ -398,7 +446,7 @@ function drawGap(ctx, race, gap, time) {
   ctx.fillStyle = '#22252d'; ctx.fillRect(-3, 18, 6, 26);
   ctx.fillStyle = '#fff8e6';
   rrPath(ctx, -37, -40, 74, 62, 10); ctx.fill();
-  ctx.strokeStyle = '#e64545'; ctx.lineWidth = 4;
+  ctx.strokeStyle = gap.want === 'portal' ? '#7c3aed' : '#e64545'; ctx.lineWidth = 4;
   rrPath(ctx, -37, -40, 74, 62, 10); ctx.stroke();
   drawTileIcon(ctx, gap.want, 0, -12, 52, 52);
   ctx.fillStyle = '#22252d';
@@ -418,21 +466,24 @@ function drawGap(ctx, race, gap, time) {
   ctx.restore();
 }
 
-function drawKart(ctx, race, kart, time) {
+function drawKart(ctx, race, kart, time, opts = {}) {
   const pos = pointAt(race.track, kart.s, kart.lane);
   const air = kart.airT > 0 ? Math.sin(clampNum(kart.airT / 0.85, 0, 1) * Math.PI) : 0;
   const scale = 1 + air * 0.38;
   const wobble = kart.wobbleT > 0 ? Math.sin(time * 26 + kart.id) * 0.14 : 0;
   const spin = kart.spinT > 0 ? (1.15 - kart.spinT) * Math.PI * 4 : 0;
   ctx.save();
+  if (opts.ghostKart) ctx.globalAlpha = 0.48;
   ctx.translate(pos.x, pos.y);
-  // shadow stays on the ground while the kart flies
-  ctx.fillStyle = `rgba(0,0,0,${0.30 - air * 0.14})`;
-  ctx.beginPath(); ctx.ellipse(4, 10 + air * 16, 34 * (1 - air * 0.25), 17, pos.angle, 0, 7); ctx.fill();
+  // shadow stays on the ground while the kart flies (ghosts cast none)
+  if (!opts.ghostKart) {
+    ctx.fillStyle = `rgba(0,0,0,${0.30 - air * 0.14})`;
+    ctx.beginPath(); ctx.ellipse(4, 10 + air * 16, 34 * (1 - air * 0.25), 17, pos.angle, 0, 7); ctx.fill();
+  }
   ctx.rotate(pos.angle + wobble + spin);
   ctx.scale(scale, scale);
   // boost flames
-  if (kart.boostT > 0) {
+  if (kart.boostT > 0 && !opts.ghostKart) {
     const flick = 26 + Math.sin(time * 40 + kart.id * 3) * 9;
     for (const side of [-13, 13]) {
       const grad = ctx.createLinearGradient(-30, side, -30 - flick - 22, side);
@@ -455,8 +506,11 @@ function drawKart(ctx, race, kart, time) {
   // body
   ctx.fillStyle = kart.color;
   rrPath(ctx, -30, -21, 62, 42, 13); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 2.5;
+  ctx.strokeStyle = opts.ghostKart ? 'rgba(191,239,255,0.95)' : 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = opts.ghostKart ? 3 : 2.5;
+  if (opts.ghostKart) ctx.setLineDash([7, 5]);
   rrPath(ctx, -30, -21, 62, 42, 13); ctx.stroke();
+  ctx.setLineDash([]);
   // nose cone + stripe
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.beginPath();
@@ -495,17 +549,51 @@ function drawKart(ctx, race, kart, time) {
     ctx.restore();
   }
   ctx.save();
+  if (opts.ghostKart) ctx.globalAlpha = 0.85;
   ctx.translate(pos.x, pos.y - 52 - air * 22);
   ctx.font = 'bold 15px system-ui, sans-serif';
-  const label = kart.isPlayer ? '▼ YOU' : kart.name;
+  const label = opts.ghostKart ? '👻 GHOST' : kart.isPlayer ? '▼ YOU' : kart.name;
   const w = ctx.measureText(label).width + 16;
-  ctx.fillStyle = kart.isPlayer ? '#ffd23f' : 'rgba(20,24,36,0.72)';
+  ctx.fillStyle = opts.ghostKart ? 'rgba(30,60,90,0.85)'
+    : kart.isPlayer ? '#ffd23f' : 'rgba(20,24,36,0.72)';
   rrPath(ctx, -w / 2, -13, w, 24, 8); ctx.fill();
-  ctx.fillStyle = kart.isPlayer ? '#22252d' : '#ffffff';
+  ctx.fillStyle = kart.isPlayer && !opts.ghostKart ? '#22252d' : '#dff6ff';
+  if (!kart.isPlayer && !opts.ghostKart) ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(label, 0, 0);
   ctx.restore();
   return pos;
+}
+
+// Your best lap, racing beside you: a translucent echo of the kart you
+// were one lap ago, dashed outline, no shadow, no collision.
+function drawGhostKart(ctx, race, time) {
+  const at = ghostAt(race);
+  if (!at) return;
+  const ghostKart = {
+    id: 99, name: 'GHOST', isPlayer: false,
+    color: '#9fdcff', helmet: '#e8fbff', suit: '#3a6ea8',
+    s: at.s, lane: at.lane,
+    airT: 0, wobbleT: 0, spinT: 0, boostT: 0, shieldT: 0,
+  };
+  // faint trail of where the ghost has just been
+  const samples = race.ghost.best.samples;
+  ctx.save();
+  ctx.globalAlpha = 0.35;
+  ctx.strokeStyle = '#bfefff';
+  ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.setLineDash([2, 14]);
+  ctx.beginPath();
+  let started = false;
+  for (const sm of samples) {
+    if (sm.t < at.t - 2.4 || sm.t > at.t) continue;
+    const p = pointAt(race.track, sm.s, sm.lane);
+    if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+    else ctx.lineTo(p.x, p.y);
+  }
+  if (started) ctx.stroke();
+  ctx.restore();
+  drawKart(ctx, race, ghostKart, time, { ghostKart: true });
 }
 
 function drawFinishArch(ctx, race, time) {
@@ -556,6 +644,55 @@ function drawFinishArch(ctx, race, time) {
     ctx.beginPath();
     ctx.moveTo(fx - 13, 26); ctx.lineTo(fx + 13, 26); ctx.lineTo(fx + sway, 48);
     ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Lap-weather atmosphere, screen-space over the world: tailwind streaks
+// racing past, oil-rain patter, ink-fountain sparkles rising. Positions
+// are hashed from the clock so the layer is pure decoration — the real
+// effects (speed, slicks, ink) live in sim.js.
+function drawWeatherLayer(ctx, race, time) {
+  const kind = race.weather?.kind;
+  if (!kind || kind === 'calm' || race.phase === 'countdown') return;
+  ctx.save();
+  if (kind === 'tailwind') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {
+      const seed = i * 137.5;
+      const x = ((seed + time * 620) % (VIEW_W + 240)) - 120;
+      const y = (seed * 7.3) % VIEW_H;
+      ctx.lineWidth = 2 + (i % 3);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 54 + (i % 4) * 22, y - 6);
+      ctx.stroke();
+    }
+  } else if (kind === 'oilrain') {
+    ctx.fillStyle = 'rgba(16,20,44,0.16)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.strokeStyle = 'rgba(30,26,60,0.55)';
+    ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 0; i < 60; i++) {
+      const seed = i * 211.7;
+      const x = (seed + time * 130) % VIEW_W;
+      const y = (seed * 3.1 + time * 560) % (VIEW_H + 40) - 20;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 5, y + 17);
+      ctx.stroke();
+    }
+  } else if (kind === 'inkfountain') {
+    for (let i = 0; i < 42; i++) {
+      const seed = i * 173.3;
+      const x = (seed + Math.sin(time * 1.6 + i) * 26) % VIEW_W;
+      const y = VIEW_H - ((seed * 2.7 + time * 95) % (VIEW_H + 30));
+      ctx.fillStyle = i % 3 ? 'rgba(55,224,255,0.65)' : 'rgba(192,132,252,0.65)';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.4 + (i % 4), 0, 7);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -747,6 +884,8 @@ export function drawWorld(ctx, race, opts = {}) {
       ctx.restore();
     }
   }
+  // the best-lap ghost races under the real karts
+  drawGhostKart(ctx, race, time);
   // karts, far-to-near by screen y
   const order = race.karts.slice()
     .map((k) => ({ k, p: pointAt(race.track, k.s, k.lane) }))
@@ -771,7 +910,8 @@ export function drawWorld(ctx, race, opts = {}) {
   }
   ctx.globalAlpha = 1;
   ctx.restore();
-  // soft vignette
+  // lap weather, then a soft vignette
+  drawWeatherLayer(ctx, race, time);
   const vg = ctx.createRadialGradient(640, 360, 420, 640, 360, 820);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
   vg.addColorStop(1, 'rgba(10,12,24,0.28)');

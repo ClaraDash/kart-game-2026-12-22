@@ -13,7 +13,9 @@ import { TRACKS, buildTrack, pointAt, lapDelta, TILE_KINDS } from '../game/src/t
 import {
   createRace, stepRace, placeTile, rotateTile, useItem, grantItem,
   standings, playerPosition, nextGap, tileQuality, starsFor,
+  ghostAt, bestLapTime, rollWeather, inkRegenRate, WEATHER,
   LAPS, GAP_LEN, INK_COST, POINTS_TABLE,
+  PORTAL_PAD_JUMP, PORTAL_GAP_JUMP,
 } from '../game/src/sim.js';
 
 let passed = 0, failed = 0;
@@ -319,6 +321,148 @@ check('points table sums', POINTS_TABLE.reduce((a, b) => a + b, 0) === 39);
   check('different seed, different race',
     !near(a.player.finishTime, c.player.finishTime, 0.001) ||
     a.finalStandings.map((k) => k.id).join() !== c.finalStandings.map((k) => k.id).join());
+}
+
+// ---- portal tiles ------------------------------------------------------------------
+check('portal is a real tile kind', TILE_KINDS.includes('portal'));
+check('every circuit has a portal-wanting gap',
+  TRACKS.every((def) => def.gaps.some(([, want]) => want === 'portal')));
+check('quality: portal on portal gap perfect', tileQuality('portal', 'portal') === 'perfect');
+check('quality: portal on bend blinks', tileQuality('curveL', 'portal') === 'portal');
+check('quality: straight on portal gap plain', tileQuality('portal', 'straight') === 'plain');
+{
+  // portal laid in a gap blinks the player clean over it
+  const race = createRace(0, 60606, { skipCountdown: true });
+  const gap = race.gaps[0];                    // meadows wants a portal here
+  check('first meadows gap wants portal', gap.want === 'portal');
+  race.player.total = gap.sStart - 130;
+  race.player.s = gap.sStart - 130;
+  race.player.speed = 310;
+  race.hand[0] = 'portal'; race.ink = 100; race.cooldown = 0;
+  const laid = placeTile(race, 0, gap.id);
+  check('portal laid in gap', laid.ok && laid.quality === 'perfect');
+  const before = race.player.total;
+  for (let i = 0; i < 60 * 2 && race.player.portalsUsed === 0; i++)
+    stepRace(race, 1 / 60, {});
+  check('portal gap blinked over', race.player.portalsUsed === 1 &&
+    race.player.total > before + PORTAL_GAP_JUMP);
+  check('perfect portal counted', race.player.perfects === 1);
+  check('portal event fired', race.events.some((e) => e.type === 'portal'));
+}
+{
+  // portal as a free pad: player blinks, and a rival crossing it does too
+  const race = createRace(0, 70707, { skipCountdown: true });
+  race.player.total = 1000; race.player.s = 1000; race.player.speed = 310;
+  race.hand[0] = 'portal'; race.ink = 100; race.cooldown = 0;
+  const pad = placeTile(race, 0, null, 1300);
+  check('portal pad laid on plain road', pad.ok && race.pads[0].kind === 'portal');
+  for (let i = 0; i < 60 * 3 && race.player.portalsUsed === 0; i++)
+    stepRace(race, 1 / 60, {});
+  check('portal pad blinked player', race.player.portalsUsed === 1 &&
+    race.player.total > 1300 + PORTAL_PAD_JUMP - 60);
+  const rival = race.karts[1];
+  rival.total = 1250; rival.s = 1250; rival.speed = 310; rival.lane = rival.laneTarget = 0;
+  for (let i = 0; i < 60 * 2 && rival.portalsUsed === 0; i++)
+    stepRace(race, 1 / 60, {});
+  check('portal pad helps rivals too', rival.portalsUsed === 1);
+}
+{
+  // portal tiles actually turn up in the hand over time
+  const race = createRace(1, 80808, { skipCountdown: true });
+  let seen = 0;
+  for (let i = 0; i < 400; i++) {
+    race.hand[0] = 'straight';
+    race.ink = 100; race.cooldown = 0;
+    const gap = race.gaps.find((g) => !g.placed) ?? race.gaps[0];
+    gap.placed = null;
+    race.player.s = gap.sStart - 400; race.player.total = gap.sStart - 400;
+    if (placeTile(race, 0, gap.id).ok && race.hand[0] === 'portal') seen++;
+  }
+  check('portal tiles are drawn sometimes', seen > 0);
+}
+
+// ---- lap weather ---------------------------------------------------------------------
+{
+  const race = createRace(0, 90909, { skipCountdown: true });
+  check('lap 1 weather rolled', !!WEATHER[race.weather.kind] &&
+    race.weatherLog.length === 1 && race.weatherLog[0].lap === 1);
+  const kinds = new Set();
+  for (let lap = 2; lap <= 40; lap++) kinds.add(rollWeather(race, lap, { quiet: true }));
+  check('weather roll covers multiple kinds', kinds.size >= 3);
+  check('weather log grows per lap', race.weatherLog.length === 40);
+  race.weather = { kind: 'inkfountain', lap: 2 };
+  check('ink fountain regen 2.6x', near(inkRegenRate(race), 39, 0.01));
+  race.ink = 0;
+  stepRace(race, 1 / 60, {});
+  check('ink fountain refills fast in sim', race.ink > 0.6);
+  race.weather = { kind: 'calm', lap: 2 };
+  check('calm regen is base rate', near(inkRegenRate(race), 15, 0.01));
+}
+{
+  // tailwind lifts top speed; oil rain drops slicks ahead of the leader
+  const calm = createRace(0, 11111, { skipCountdown: true });
+  calm.weather = { kind: 'calm', lap: 1 };
+  calm.player.total = 500; calm.player.s = 500; calm.player.speed = 318;
+  const windy = createRace(0, 11111, { skipCountdown: true });
+  windy.weather = { kind: 'tailwind', lap: 1 };
+  windy.player.total = 500; windy.player.s = 500; windy.player.speed = 318;
+  for (let i = 0; i < 60 * 4; i++) { stepRace(calm, 1 / 60, {}); stepRace(windy, 1 / 60, {}); }
+  check('tailwind kart travels further', windy.player.total > calm.player.total + 40);
+
+  const rainy = createRace(0, 12121, { skipCountdown: true });
+  rainy.weather = { kind: 'oilrain', lap: 1 };
+  rainy.weatherT = 0.01;
+  const oilsBefore = rainy.oils.length;
+  for (let i = 0; i < 60 * 2; i++) stepRace(rainy, 1 / 60, {});
+  check('oil rain drops slicks', rainy.oils.length > oilsBefore &&
+    rainy.oils.some((o) => o.rain));
+}
+
+// ---- best-lap ghost --------------------------------------------------------------------
+{
+  const race = createRace(0, 13131, { skipCountdown: true });
+  check('no ghost before first lap', ghostAt(race) === null && race.ghost.delta === null);
+  // drive a full lap with the auto road crew, then check the ghost exists
+  let guard = 0;
+  while (race.player.lap < 2 && guard++ < 60 * 120) {
+    const gap = nextGap(race);
+    if (gap) {
+      const d = lapDelta(race.track, race.player.s, gap.sStart);
+      if (d > 40 && d < 700) {
+        let idx = race.hand.indexOf(gap.want);
+        if (idx < 0) idx = race.hand.indexOf('portal');
+        if (idx < 0) idx = 0;
+        placeTile(race, idx, gap.id);
+      }
+    }
+    stepRace(race, 1 / 60, {});
+    race.events.length = 0;
+  }
+  check('lap 1 banked', race.lapTimes.length === 1 && race.lapTimes[0] > 5);
+  check('best lap recorded', near(bestLapTime(race), race.lapTimes[0], 0.001));
+  check('ghost crowned from lap 1', !!race.ghost.best &&
+    race.ghost.best.samples.length > 50);
+  check('weather re-rolled for lap 2',
+    race.weather.lap === 2 && race.weatherLog.length === 2);
+  // a few seconds into lap 2 the ghost is on track with a live delta
+  for (let i = 0; i < 60 * 3; i++) stepRace(race, 1 / 60, {});
+  const at = ghostAt(race);
+  check('ghost on track in lap 2', !!at && at.s >= 0 && at.s < race.track.length);
+  check('ghost delta is live', typeof race.ghost.delta === 'number' &&
+    Math.abs(race.ghost.delta) < race.track.length / 2);
+  check('recording the new lap', race.ghost.recording.length > 10);
+}
+{
+  // a faster second lap beats (and replaces) the ghost
+  const race = autoPlay(0, 14141);
+  check('full race banks three laps', race.lapTimes.length === 3);
+  check('ghost exists after full race', !!race.ghost.best);
+  check('best lap is the minimum lap',
+    near(bestLapTime(race), Math.min(...race.lapTimes), 0.001));
+  check('weather logged for all laps', race.weatherLog.length === 3);
+  check('results stats present',
+    typeof race.player.portalsUsed === 'number' &&
+    typeof race.ghost.beaten === 'number');
 }
 
 // ---- offline: no network calls in the game -----------------------------------------

@@ -3,11 +3,14 @@
 // Title (with a live demo race behind it) → track cards → countdown →
 // race → results → next track, with help and pause overlays. Input is
 // the tile hand first: 1/2/3 pick, R flips a bend, click a gap (or
-// Space) to lay, A/D nudges the lane, E spends the item. The mouse
-// ghost previews exactly where the selected tile will land.
+// Space) to lay, A/D nudges the lane, E spends the item. Boost, ramp
+// and portal tiles can also be laid on plain road as pads. The mouse
+// ghost previews exactly where the selected tile will land; the
+// best-lap ghost and lap weather run themselves in the sim and only
+// ask this file for banners, sounds and sparkles.
 
 import { createRace, stepRace, placeTile, rotateTile, useItem,
-  nextGap, POINTS_TABLE, GAP_LEN } from './sim.js';
+  nextGap, POINTS_TABLE, GAP_LEN, WEATHER } from './sim.js';
 import { pointAt, lapDelta } from './tracks.js';
 import { drawWorld, cameraFor, spawnFx, spawnFloater, VIEW_W, VIEW_H } from './render.js';
 import { drawHud, drawTitle, drawHelp, drawCountdown, drawPause,
@@ -55,9 +58,14 @@ function demoStep(dt) {
         idx = race.hand.findIndex((k) => k === 'curveL' || k === 'curveR');
         if (idx >= 0) rotateTile(race, idx);
       }
+      if (idx < 0) idx = race.hand.indexOf('portal');   // blink it instead
       if (idx >= 0) placeTile(race, idx, gap.id);
     }
   }
+  // and drops a portal pad on the straight when one is burning a hole
+  const portalIdx = race.hand.indexOf('portal');
+  if (portalIdx >= 0 && race.cooldown <= 0 && race.rng.chance(0.004))
+    placeTile(race, portalIdx, null, race.player.s + 420);
   if (race.player.item && race.rng.chance(0.01)) useItem(race, race.player);
   stepRace(race, dt, { laneDir: Math.sin(ui.time * 0.5) > 0.6 ? 1 : Math.sin(ui.time * 0.5) < -0.6 ? -1 : 0 });
   race.events.length = 0;
@@ -72,7 +80,8 @@ function startRace(trackIndex) {
   ui.finishTimer = 0;
   ui.pointsAwarded = false;
   ui.lastCount = 99;
-  announce(`Race started on ${ui.race.def.name}. Lay the road under your kart.`);
+  const w = WEATHER[ui.race.weather.kind];
+  announce(`Race started on ${ui.race.def.name}. Lap 1 weather: ${w.name}. Lay the road under your kart.`);
 }
 
 function awardPoints() {
@@ -110,8 +119,8 @@ function computeGhost() {
         if (d > -20 && d < 950) return { gapId: gap.id, kind };
       }
     }
-    // boost/ramp pads can land anywhere on plain road ahead
-    if (kind === 'boost' || kind === 'ramp') {
+    // boost/ramp/portal pads can land anywhere on plain road ahead
+    if (kind === 'boost' || kind === 'ramp' || kind === 'portal') {
       let bestS = null, bestD = 150;
       const samples = race.track.samples;
       for (let i = 0; i < samples.length; i += 3) {
@@ -155,11 +164,32 @@ function drainEvents() {
         playEvent('place');
         const gap = race.gaps[ev.gapId];
         const gp = pointAt(race.track, gap.sStart + GAP_LEN / 2, 0);
-        spawnFx(gp.x, gp.y, 'spark', ev.quality === 'perfect' ? '#ffd23f' : '#ffffff');
+        spawnFx(gp.x, gp.y, ev.kind === 'portal' ? 'portal' : 'spark',
+          ev.quality === 'perfect' ? '#ffd23f' : '#ffffff');
         if (ev.quality === 'perfect') spawnFloater(gp.x, gp.y - 74, 'PERFECT FIT!', '#ffd23f');
+        if (ev.kind === 'portal') spawnFloater(gp.x, gp.y - 74, '🌀 PORTAL LAID!', '#c084fc');
         break;
       }
       case 'place-pad': playEvent('place-pad'); break;
+      case 'portal':
+        playEvent('launch');
+        spawnFx(p.x, p.y, 'portal');
+        spawnFloater(p.x, p.y - 84, '🌀 BLINK!', '#c084fc');
+        break;
+      case 'weather': {
+        const w = WEATHER[ev.kind];
+        if (ev.lap > 1) {
+          playEvent('lap');
+          announce(`Lap ${ev.lap} weather: ${w.name}. ${w.blurb}`);
+        }
+        break;
+      }
+      case 'oil-rain': playEvent('rough'); break;
+      case 'ghost-best':
+        playEvent('clean');
+        spawnFloater(p.x, p.y - 96, '👻 NEW BEST LAP — GHOST SET!', '#bfefff');
+        announce('New best lap. Your ghost will race you next lap.');
+        break;
       case 'rotate': playEvent('rotate'); break;
       case 'coin': playEvent('coin'); break;
       case 'item-get': playEvent('item-get'); spawnFloater(p.x, p.y - 70, 'ITEM!', '#ef5da8'); break;
@@ -303,6 +333,11 @@ function frame(ts) {
     if (race.player.boostT > 0 && race.player.driftChain > 0 && Math.random() < 0.5) {
       const p = pointAt(race.track, race.player.s - 26, race.player.lane);
       spawnFx(p.x, p.y, 'smoke', '#ffffff');
+    }
+    // portal shimmer while the blink boost lasts
+    if (race.player.portalsUsed > 0 && race.player.airT > 0.3 && Math.random() < 0.6) {
+      const p = pointAt(race.track, race.player.s, race.player.lane);
+      spawnFx(p.x, p.y, 'portal');
     }
     if (race.phase === 'finished') {
       ui.finishTimer += dt;
