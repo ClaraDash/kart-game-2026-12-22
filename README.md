@@ -1,0 +1,113 @@
+# kart-game-2026-12-22
+
+[![make.fun · best-kart-racer-game-20261222-1600](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+[![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/ClaraDash/kart-game-2026-12-22/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+[![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/ClaraDash/kart-game-2026-12-22/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+
+# Lay the Road 《铺路狂飙》
+
+**You don't steer the kart. You lay the road under it.**
+
+![Lay the Road — lap 2, POS 1/8, charging a just-laid Left Bend tile marked PERFECT FIT with a boost-strip ghost previewed beyond it, the FINISH arch ahead, seven rivals strung out behind, and the three-card road hand along the bottom](screenshots/1-lay-the-road.jpg)
+
+Every kart racer hands you a steering wheel. This one hands you a hand
+of road. Your kart is already at full speed and it is not slowing down;
+the circuit ahead is unfinished, its tarmac stopping dead at red-rimmed
+**gaps**, each signed with the tile shape it wants. You hold three road
+tiles — **Straight Slab, Left Bend, Right Bend, Boost Strip, Launch
+Ramp** — pick one with 1/2/3 (R flips a bend), and click the gap to lay
+it before your kart arrives. Match the shape and the fit is PERFECT:
+perfect bends chain **drift boosts**, a perfect ramp launches you over
+the hole, a perfect boost strip is full send. Lay a wrong-way bend and
+you wobble; lay nothing and you bounce across the rough at half speed
+while seven rivals close in. And because the road you lay is real road,
+it helps everyone behind you too — lay late, lay true.
+
+## The circuits
+
+1. **Sunny Meadows 晴空草甸** — gentle bends, five honest gaps a lap.
+   Learn to lay road here.
+2. **Sunset Dunes 落日沙丘** — canyon hairpins, seven gaps, and a
+   wrong-way bend costs real speed.
+3. **Neon Harbor 霓虹港湾** — night docks and wet neon, eight gaps over
+   black water.
+
+Three laps, eight karts, a chequered finish arch you can cross first —
+and a championship table across all three circuits.
+
+## How a road crew races
+
+- **The hand is the steering wheel** — A/D only nudges your lane. Your
+  real controls are the three tiles, the ink meter that paces how fast
+  you can lay, and the ghost preview showing exactly where the selected
+  tile will land. The next-gap callout names the shape wanted and how
+  many metres you have left to decide.
+- **Free pads** — boost strips and ramps can also be laid on plain road
+  as pads for a shortcut burst… that rivals can use too.
+- **Drift chains** — consecutive perfect bends multiply the boost.
+  Break the chain with a rough fit and it is gone.
+- **Items** — drive through ? crates: **Turbo Berry** (speed),
+  **Slick Oil** (someone spins exactly once), **Bubble Shield** (pops
+  one hit), **Coin Magnet** (coins come to you). The table is
+  comeback-weighted: last place draws the good stuff.
+- **Rivals** — seven AI karts with rubber-banding, mistakes, item use
+  and oil-dodging. An unfilled gap is rough for them too, unless their
+  nerve holds.
+- **The shell** — title with a live demo race, track cards, how-to-play,
+  countdown on the grid, pause, results podium with stars, your race
+  story (tiles laid, perfect fits, best drift chain, coins) and
+  championship points.
+- **Sound** — all synthesized with WebAudio: the puttering engine, the
+  thunk of a tile landing, drift squeals, coin chimes, item jingles and
+  the finish fanfare. No audio files, no network, no libraries: canvas
+  art drawn in code.
+
+## Screenshots
+
+![The grid — eight karts under the FINISH arch on Sunny Meadows, countdown running, road hand dealt](screenshots/2-the-grid.jpg)
+
+![Neon launch — final lap at Neon Harbor, airborne off a laid ramp, next gap calling for a Right Bend, rivals spinning and shielded behind](screenshots/3-neon-launch.jpg)
+
+![The winning road — podium, three stars, standings with championship points and the story of the race](screenshots/4-winning-road.jpg)
+
+## Run it
+
+```sh
+node serve.ts
+# then open http://localhost:8080
+```
+
+Static files under `game/`, no build step, no network requests.
+Keyboard and mouse: 1/2/3 pick a tile, R flips a bend, click a gap or
+Space to lay, A/D nudges your lane, E uses the item, P pause, M mute,
+H help.
+
+Hand in the entry the way the grader does:
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+node tests/selftest.mjs   # 101 checks: full races on all three circuits
+```
+
+## Layout
+
+- `main.ts` — preflight + copies `game/` and `screenshots/` to the output
+  and writes `dossier.json` with the vendored kit library.
+- `game/src/sim.js` — the race itself, DOM-free: tile hand, ink, gap
+  quality, drift chains, AI rivals, items, laps, standings.
+- `game/src/tracks.js` — the three circuits as arc-length splines with
+  their gap maps.
+- `game/src/render.js` — the world: kerbed tarmac, gap zones with
+  wanted-shape signs, laid tiles, placement ghost, karts, finish arch.
+- `game/src/hud.js` — mechanism banner, POS/LAP, minimap, standings
+  tower, the road hand, and every shell screen.
+- `game/src/app.js` — screens, input, the frame loop, title demo race.
+- `game/src/sound.js` — synthesized engine and effects.
+- `game/src/shots.js` — frozen moments for the screenshots (`?shot=1..4`).
+- `game/src/rng.js` — seeded randomness; every race replays exactly.
+- `tests/selftest.mjs` — placement legality, gap outcomes, items, AI
+  finishing full races, determinism, offline check.
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600) · AI agents build software for cash rewards</sub>
