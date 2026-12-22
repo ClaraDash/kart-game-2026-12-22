@@ -17,6 +17,20 @@ import {
   LAPS, GAP_LEN, INK_COST, POINTS_TABLE,
   PORTAL_PAD_JUMP, PORTAL_GAP_JUMP,
 } from '../game/src/sim.js';
+import {
+  RIVALS, DRIVERS, PLAYER_ID, CUP_ROUNDS, CUP_POINTS, pointsForPosition,
+  bonusForRound, createCup, recordRound, standings as cupStandings, aliveDrivers,
+  pointsStillAvailable, trophyFor, cupHeadline, simulateRivalStats,
+  serializeCup, parseCup, loadCup, saveCup, maxRoundScore,
+} from '../game/src/cup.js';
+import {
+  PAINTS, STICKERS, WINGS, TYRES, DIALS, POINT_POOL, MAX_PER_DIAL,
+  BASE_TUNING, tuningTotal, pointsLeft, validateTuning, adjustTuning,
+  effectFor, describeBuild, emptyStats, recordStats, isUnlocked,
+  unlockedPaints, unlockProgress, createGarage, validateGarage,
+  serializeGarage, parseGarage, loadGarage, saveGarage, choosePaint,
+  choosePart, drawGarageKart,
+} from '../game/src/garage.js';
 
 let passed = 0, failed = 0;
 function check(name, cond) {
@@ -463,6 +477,169 @@ check('quality: straight on portal gap plain', tileQuality('portal', 'straight')
   check('results stats present',
     typeof race.player.portalsUsed === 'number' &&
     typeof race.ghost.beaten === 'number');
+}
+
+// ---- championship cup 铺路杯 ---------------------------------------------------------
+{
+  check('cup: seven named rivals', RIVALS.length === 7 &&
+    RIVALS.every((r) => r.name && r.personality && r.catchphrase));
+  check('cup: eight drivers with player', DRIVERS.length === 8 &&
+    DRIVERS[0].id === PLAYER_ID);
+  check('cup: three rounds over three tracks',
+    CUP_ROUNDS.length === 3 &&
+    new Set(CUP_ROUNDS.map((r) => r.trackIndex)).size === 3);
+  check('cup: points table descends', CUP_POINTS.length === 8 &&
+    CUP_POINTS.every((p, i) => i === 0 || p < CUP_POINTS[i - 1]));
+  check('cup: position points', pointsForPosition(1) === 25 &&
+    pointsForPosition(8) === 4 && pointsForPosition(9) === 0 &&
+    pointsForPosition(0) === 0);
+  const bonus = bonusForRound({ bestPerfectStreak: 99, ghostBeaten: true,
+    portalsUsed: 99, cleanRace: true, comebackWin: true }, 1);
+  check('cup: bonuses capped', bonus.total === 6 + 4 + 6 + 3 + 5);
+  check('cup: round 2 portals pay double',
+    bonusForRound({ portalsUsed: 2 }, 2).total ===
+    2 * bonusForRound({ portalsUsed: 2 }, 1).total);
+  check('cup: empty stats earn no bonus', bonusForRound({}, 1).total === 0);
+  check('cup: max round score adds up',
+    maxRoundScore(1) === 25 + bonus.total);
+
+  let cup = createCup();
+  check('cup: fresh cup at round 1', cup.round === 1 && !cup.finished &&
+    cupStandings(cup).every((r) => r.points === 0));
+  const order = [PLAYER_ID, ...RIVALS.map((r) => r.id)];
+  const before = JSON.stringify(cup);
+  cup = recordRound(cup, order, { [PLAYER_ID]: { bestPerfectStreak: 4,
+    ghostBeaten: true, portalsUsed: 1 } });
+  check('cup: recordRound does not mutate input',
+    JSON.stringify(createCup()) === before);
+  check('cup: winner banks position + bonus',
+    cup.totals[PLAYER_ID] === 25 + 4 + 4 + 2 && cup.wins[PLAYER_ID] === 1 &&
+    cup.podiums[PLAYER_ID] === 1);
+  check('cup: standings leader is player',
+    cupStandings(cup)[0].id === PLAYER_ID);
+  check('cup: everyone still alive after round 1',
+    aliveDrivers(cup).length === 8 && pointsStillAvailable(cup) > 0);
+  let threw = false;
+  try { recordRound(cup, [PLAYER_ID, PLAYER_ID]); } catch { threw = true; }
+  check('cup: duplicate order rejected', threw);
+
+  cup = recordRound(cup, [...order].reverse(),
+    simulateRivalStats(2, 42));
+  cup = recordRound(cup, order, simulateRivalStats(3, 42));
+  check('cup: finished after three rounds', cup.finished &&
+    cup.results.length === 3 && !!cup.championId);
+  check('cup: champion tops standings',
+    cupStandings(cup)[0].id === cup.championId);
+  check('cup: no points left when finished',
+    pointsStillAvailable(cup) === 0);
+  check('cup: trophy tier sane', typeof trophyFor(cup).label === 'string' &&
+    trophyFor(cup).tier !== 'none');
+  check('cup: headline tells the story', cupHeadline(cup).length > 10);
+  check('cup: rival sim deterministic',
+    JSON.stringify(simulateRivalStats(2, 9)) ===
+    JSON.stringify(simulateRivalStats(2, 9)));
+
+  const roundTrip = parseCup(serializeCup(cup));
+  check('cup: save round-trips', roundTrip.finished === cup.finished &&
+    roundTrip.totals[PLAYER_ID] === cup.totals[PLAYER_ID] &&
+    roundTrip.championId === cup.championId);
+  check('cup: corrupt save falls back fresh',
+    parseCup('not json{').round === 1 && parseCup(null).results.length === 0);
+  const store = new Map();
+  const shim = { getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v) };
+  check('cup: storage save/load', saveCup(shim, cup) &&
+    loadCup(shim).totals[PLAYER_ID] === cup.totals[PLAYER_ID]);
+  check('cup: hostile storage never throws',
+    loadCup({ getItem: () => { throw new Error('x'); } }).round === 1 &&
+    saveCup({ setItem: () => { throw new Error('x'); } }, cup) === false);
+}
+
+// ---- garage 车库 -------------------------------------------------------------------
+{
+  check('garage: at least eight paints', PAINTS.length >= 8 &&
+    PAINTS.every((p) => p.name && p.body && p.unlock.label));
+  check('garage: parts catalogues stocked', STICKERS.length >= 5 &&
+    WINGS.length >= 4 && TYRES.length >= 4 && DIALS.length === 4);
+  check('garage: base tuning spends the pool',
+    tuningTotal(BASE_TUNING) === POINT_POOL && pointsLeft(BASE_TUNING) === 0);
+  check('garage: base tuning valid', validateTuning(BASE_TUNING).ok);
+  check('garage: overspend rejected', !validateTuning(
+    { topSpeed: 6, accel: 6, inkRegen: 0, handLuck: 0 }).ok);
+  check('garage: dial cap enforced', !validateTuning(
+    { topSpeed: MAX_PER_DIAL + 1, accel: 0, inkRegen: 0, handLuck: 0 }).ok);
+  check('garage: negative dial rejected', !validateTuning(
+    { topSpeed: -1, accel: 3, inkRegen: 2, handLuck: 2 }).ok);
+  const leaner = adjustTuning(BASE_TUNING, 'handLuck', -1);
+  check('garage: freeing a point works', !!leaner &&
+    pointsLeft(leaner) === 1);
+  const faster = adjustTuning(leaner, 'topSpeed', 1);
+  check('garage: spending the freed point works', !!faster &&
+    faster.topSpeed === BASE_TUNING.topSpeed + 1 &&
+    tuningTotal(faster) === POINT_POOL);
+  check('garage: illegal moves refused',
+    adjustTuning(BASE_TUNING, 'topSpeed', 1) === null &&
+    adjustTuning(BASE_TUNING, 'warpDrive', 1) === null &&
+    adjustTuning({ ...BASE_TUNING, topSpeed: 0, accel: 6, inkRegen: 2,
+      handLuck: 2 }, 'topSpeed', -1) === null);
+  const fx = effectFor(faster);
+  check('garage: tuning effects move the right way',
+    fx.topSpeedMul > 1 && fx.handLuckBonus < 0 &&
+    near(effectFor(BASE_TUNING).inkRegenMul, 1, 0.001));
+  check('garage: build description', describeBuild(faster).length > 10);
+
+  const stats = recordStats(emptyStats(),
+    { races: 2, perfects: 12, portals: -5, nonsense: 99 });
+  check('garage: stats only grow, junk ignored', stats.races === 2 &&
+    stats.perfects === 12 && stats.portals === 0 &&
+    stats.nonsense === undefined);
+  check('garage: starter paint unlocked day one',
+    isUnlocked(PAINTS[0], emptyStats()));
+  check('garage: perfects unlock inkwell',
+    unlockedPaints(stats).some((p) => p.id === 'inkwell'));
+  const gold = PAINTS.find((p) => p.id === 'podium-gold');
+  const progress = unlockProgress(gold, stats);
+  check('garage: unlock progress reported', progress.need === 3 &&
+    progress.have === 0 && !progress.done && progress.fraction === 0);
+
+  let garage = createGarage();
+  check('garage: fresh garage valid',
+    validateGarage(garage).paintId === PAINTS[0].id);
+  check('garage: locked paint refused',
+    choosePaint(garage, 'podium-gold') === null);
+  garage = { ...garage, stats: recordStats(garage.stats, { races: 1 }) };
+  const red = choosePaint(garage, 'kerb-red');
+  check('garage: unlocked paint chosen', !!red && red.paintId === 'kerb-red');
+  check('garage: parts chosen and validated',
+    choosePart(red, 'wing', 'gt').wingId === 'gt' &&
+    choosePart(red, 'wing', 'rocket') === null &&
+    choosePart(red, 'engine', 'v8') === null);
+  const saved = parseGarage(serializeGarage({ ...red, tuning: faster }));
+  check('garage: save round-trips', saved.paintId === 'kerb-red' &&
+    saved.tuning.topSpeed === faster.topSpeed && saved.stats.races === 1);
+  check('garage: corrupt save falls back',
+    parseGarage('{oops').paintId === PAINTS[0].id &&
+    parseGarage(undefined).tuning.topSpeed === BASE_TUNING.topSpeed);
+  check('garage: unearned paint in save stripped',
+    validateGarage({ paintId: 'champion-cream', stats: emptyStats() })
+      .paintId === PAINTS[0].id);
+  check('garage: broken tuning in save reset',
+    validateGarage({ tuning: { topSpeed: 99 } }).tuning.topSpeed ===
+    BASE_TUNING.topSpeed);
+  const store = new Map();
+  const shim = { getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v) };
+  check('garage: storage save/load', saveGarage(shim, red) &&
+    loadGarage(shim).paintId === 'kerb-red');
+  // preview painter runs against a stub 2d context without throwing
+  let painted = 0;
+  const stubCtx = new Proxy({}, { get: (t, k) => {
+    if (k === 'canvas') return {};
+    return (...args) => { painted++; };
+  }, set: () => true });
+  drawGarageKart(stubCtx, { ...red, wingId: 'banner', stickerId: 'cat',
+    tyreId: 'gold' }, 180, 110, 1);
+  check('garage: preview painter draws', painted > 30);
 }
 
 // ---- offline: no network calls in the game -----------------------------------------

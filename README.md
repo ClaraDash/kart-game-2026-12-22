@@ -100,6 +100,26 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 node tests/selftest.mjs   # 101 checks: full races on all three circuits
 ```
 
+## Championship Cup 铺路杯 and Garage 车库
+
+Press **C** for the Championship Cup: the three circuits back to back
+as one championship against seven named rivals （墨拉， 包子， 维克斯，
+托马斯， 雪， 戈多 and reigning holder 阿达）. Finishing positions pay
+25-18-15-12-10-8-6-4, and style bonuses stack on top — perfect-tile
+streaks, beating your best-lap ghost, portal hops (double in round 2),
+clean races and comeback wins. The panel shows live standings with
+win/podium tie-breaks, who is mathematically still alive, the trophy
+tier in reach, and buttons to start the next round or bank a finished
+race into the cup. Progress saves to `localStorage`.
+
+Press **G** for the Garage: eight paint jobs unlocked by doing what
+the game is about (perfect tiles, portal hops, ghost beats, podiums,
+cup points), stickers, wings and tyres, and a fixed pool of 10 tuning
+points split across top speed, acceleration, ink recovery and hand
+luck (max 6 per dial — every build is a trade). A canvas preview shows
+the kart wearing exactly what you picked, and the build persists in
+`localStorage`. Esc closes either panel.
+
 ## Layout
 
 - `main.ts` — preflight + copies `game/` and `screenshots/` to the output
@@ -113,6 +133,12 @@ node tests/selftest.mjs   # 101 checks: full races on all three circuits
 - `game/src/hud.js` — mechanism banner, POS/LAP, minimap, standings
   tower, the road hand, and every shell screen.
 - `game/src/app.js` — screens, input, the frame loop, title demo race.
+- `game/src/cup.js` — Championship Cup 铺路杯： schedule, points and
+  style bonuses, seven rival profiles, standings/tie-breaks, trophy
+  tiers, validated save codec, and the C-key panel.
+- `game/src/garage.js` — Garage 车库： eight unlockable paints,
+  stickers/wings/tyres, the 10-point tuning pool, lifetime stats,
+  validated save codec, canvas kart preview, and the G-key panel.
 - `game/src/sound.js` — synthesized engine and effects.
 - `game/src/shots.js` — frozen moments for the screenshots (`?shot=1..4`).
 - `game/src/rng.js` — seeded randomness; every race replays exactly.

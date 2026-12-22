@@ -10,13 +10,15 @@
 // ask this file for banners, sounds and sparkles.
 
 import { createRace, stepRace, placeTile, rotateTile, useItem,
-  nextGap, POINTS_TABLE, GAP_LEN, WEATHER } from './sim.js';
+  nextGap, POINTS_TABLE, GAP_LEN, WEATHER, standings } from './sim.js';
 import { pointAt, lapDelta } from './tracks.js';
 import { drawWorld, cameraFor, spawnFx, spawnFloater, VIEW_W, VIEW_H } from './render.js';
 import { drawHud, drawTitle, drawHelp, drawCountdown, drawPause,
   drawResults, handCardRects, trackCardRects } from './hud.js';
 import { initSound, playEvent, setEngine, toggleMute, isMuted } from './sound.js';
 import { setupShot } from './shots.js';
+import { createCupPanel, RIVALS, PLAYER_ID } from './cup.js';
+import { createGaragePanel } from './garage.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -38,6 +40,36 @@ const ui = {
 };
 
 function announce(text) { if (statusEl) statusEl.textContent = text; }
+
+// ---- Championship Cup (C) and Garage (G) panels -----------------------------
+// The panels own their state and saves; app.js only lends them the live
+// race. Kart order maps onto cup drivers by grid identity: the player
+// is PLAYER_ID and the seven rivals take the remaining karts in order.
+const cupPanel = createCupPanel({
+  getUi: () => ui,
+  startRace: (trackIndex) => startRace(trackIndex),
+  announce,
+  raceOrder: () => {
+    if (!ui.race) return null;
+    const order = ui.race.finalStandings ?? standings(ui.race);
+    let rival = 0;
+    return order.map((kart) => (kart.isPlayer ? PLAYER_ID : RIVALS[rival++].id));
+  },
+  playerStats: () => {
+    const race = ui.race;
+    if (!race) return {};
+    return {
+      bestPerfectStreak: race.player.bestStreak ?? race.player.perfects ?? 0,
+      ghostBeaten: (race.ghost?.beaten ?? 0) > 0,
+      portalsUsed: race.player.portalsUsed ?? 0,
+      cleanRace: (race.player.rescues ?? 0) === 0,
+      comebackWin: false,
+    };
+  },
+});
+const garagePanel = createGaragePanel({ announce });
+window.__layTheRoadCup = cupPanel;
+window.__layTheRoadGarage = garagePanel;
 
 function startDemo() {
   ui.race = createRace(ui.trackIndex, 1234567, { skipCountdown: true });
@@ -228,6 +260,12 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(key);
   if (key === 'm') { toggleMute(); return; }
+  if (key === 'c') { garagePanel.close(); cupPanel.toggle(); return; }
+  if (key === 'g') { cupPanel.close(); garagePanel.toggle(); return; }
+  if (cupPanel.isOpen() || garagePanel.isOpen()) {
+    if (key === 'escape') { cupPanel.close(); garagePanel.close(); }
+    return;
+  }
   if (ui.screen === 'title') {
     if (key === 'enter') { playEvent('click'); startRace(ui.trackIndex); }
     else if (key === 'h') ui.screen = 'help';
