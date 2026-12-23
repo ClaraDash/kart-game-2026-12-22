@@ -173,6 +173,52 @@ function drawDecor(ctx, race, item) {
         ctx.stroke();
       }
     }
+  } else if (theme === 'volcano') {
+    if (item.kind === 0) {           // lava pool
+      const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 46);
+      grad.addColorStop(0, 'rgba(255,160,40,0.95)');
+      grad.addColorStop(0.55, 'rgba(255,87,34,0.85)');
+      grad.addColorStop(1, 'rgba(120,30,8,0.25)');
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.ellipse(0, 4, 44, 26, item.seed, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,214,120,0.9)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(0, 4, 26, 14, item.seed, 0.4, 4.6); ctx.stroke();
+    } else if (item.kind === 1) {    // basalt columns
+      for (let i = 0; i < 5; i++) {
+        const bx = -26 + i * 13, bh = 26 + ((i * 17 + Math.floor(item.seed * 7)) % 26);
+        ctx.fillStyle = i % 2 ? '#3a2f2a' : '#463832';
+        ctx.beginPath();
+        ctx.moveTo(bx - 7, 16); ctx.lineTo(bx - 5, 16 - bh);
+        ctx.lineTo(bx + 5, 12 - bh); ctx.lineTo(bx + 7, 16);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,140,60,0.55)';
+        ctx.fillRect(bx - 5, 14 - bh, 10, 3);
+      }
+    } else if (item.kind === 2) {    // volcano cone with lava flow
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath(); ctx.ellipse(6, 22, 46, 14, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#4a3428';
+      ctx.beginPath();
+      ctx.moveTo(-48, 22); ctx.lineTo(-14, -34); ctx.lineTo(14, -34);
+      ctx.lineTo(48, 22); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ff6b35';
+      ctx.beginPath(); ctx.ellipse(0, -34, 15, 6, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#ff8c42'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(2, -30);
+      ctx.quadraticCurveTo(14, -6, 8, 20); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,214,120,0.85)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(2, -30);
+      ctx.quadraticCurveTo(13, -6, 8, 18); ctx.stroke();
+    } else {                          // ember rocks
+      for (let i = 0; i < 4; i++) {
+        const ex = Math.sin(item.seed * 3 + i * 2.2) * 26;
+        const ey = Math.cos(item.seed + i * 1.9) * 14;
+        ctx.fillStyle = '#33261f';
+        ctx.beginPath(); ctx.arc(ex, ey, 11 - i, 0, 7); ctx.fill();
+        ctx.fillStyle = i % 2 ? '#ff8c42' : '#ffb703';
+        ctx.beginPath(); ctx.arc(ex - 3, ey - 3, 3.2, 0, 7); ctx.fill();
+      }
+    }
   } else {                            // neon harbor
     if (item.kind === 0) {           // container stack
       const cols = ['#274b8f', '#a83272', '#14665f', '#8a4a1d'];
@@ -399,14 +445,30 @@ function drawGap(ctx, race, gap, time) {
   for (const p of ptsL) ctx.lineTo(p.x, p.y);
   for (let i = steps; i >= 0; i--) ctx.lineTo(ptsR[i].x, ptsR[i].y);
   ctx.closePath();
-  ctx.fillStyle = def.decor === 'harbor' ? '#0a1230' : def.groundAlt;
+  ctx.fillStyle = def.decor === 'harbor' ? '#0a1230'
+    : def.decor === 'volcano' ? '#571f0e' : def.groundAlt;
   ctx.fill();
   ctx.clip();
   // rough ground / black water texture
   const mid = pointAt(race.track, gap.sStart + GAP_LEN / 2, 0);
   ctx.translate(mid.x, mid.y);
   ctx.rotate(mid.angle + Math.PI / 2);
-  if (def.decor === 'harbor') {
+  if (def.decor === 'volcano') {
+    // an unfilled gap here is a lava trench, not rough ground
+    const lava = ctx.createLinearGradient(0, -GAP_LEN / 2, 0, GAP_LEN / 2);
+    lava.addColorStop(0, '#ff5722'); lava.addColorStop(0.5, '#ffb703');
+    lava.addColorStop(1, '#ff5722');
+    ctx.fillStyle = lava;
+    ctx.fillRect(-ROAD_HALF - 8, -GAP_LEN / 2, (ROAD_HALF + 8) * 2, GAP_LEN);
+    ctx.strokeStyle = 'rgba(90,25,5,0.65)'; ctx.lineWidth = 4;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-ROAD_HALF + i * 40, -GAP_LEN / 2 + 14);
+      ctx.quadraticCurveTo(-ROAD_HALF + i * 40 + 22, 0,
+        -ROAD_HALF + i * 40 + 6, GAP_LEN / 2 - 14);
+      ctx.stroke();
+    }
+  } else if (def.decor === 'harbor') {
     ctx.strokeStyle = 'rgba(125,249,255,0.5)'; ctx.lineWidth = 3;
     for (let i = 0; i < 5; i++) {
       ctx.beginPath();

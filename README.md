@@ -8,7 +8,7 @@
 
 **You don't steer the kart. You lay the road under it.**
 
-![Lay the Road — lap 2, POS 1/8, charging a just-laid Left Bend tile marked PERFECT FIT with a boost-strip ghost previewed beyond it, the FINISH arch ahead, seven rivals strung out behind, and the three-card road hand along the bottom](screenshots/1-lay-the-road.jpg)
+![Lay the Road — Volcano Ridge lap 2, POS 1/8, a just-laid Right Bend tile marked PERFECT FIT over the lava, ROADMASTER ×4 combo banner up, the next gap calling for a Launch Ramp, seven rivals strung out behind the FINISH arch, and the three-card road hand along the bottom](screenshots/1-lay-the-road.jpg)
 
 Every kart racer hands you a steering wheel. This one hands you a hand
 of road. Your kart is already at full speed and it is not slowing down;
@@ -18,7 +18,9 @@ tiles — **Straight Slab, Left Bend, Right Bend, Boost Strip, Launch
 Ramp, Portal Tile** — pick one with 1/2/3 (R flips a bend), and click the gap to lay
 it before your kart arrives. Match the shape and the fit is PERFECT:
 perfect bends chain **drift boosts**, a perfect ramp launches you over
-the hole, a perfect boost strip is full send. Lay a wrong-way bend and
+the hole, a perfect boost strip is full send — and perfect lays back to
+back climb the **Roadmaster combo** (below), refunding the ink you lay
+with. Lay a wrong-way bend and
 you wobble; lay nothing and you bounce across the rough at half speed
 while seven rivals close in. And because the road you lay is real road,
 it helps everyone behind you too — lay late, lay true.
@@ -31,9 +33,11 @@ it helps everyone behind you too — lay late, lay true.
    wrong-way bend costs real speed.
 3. **Neon Harbor 霓虹港湾** — night docks and wet neon, eight gaps over
    black water.
+4. **Volcano Ridge 火山脊** — basalt switchbacks over live lava, nine
+   gaps a lap, and an unfilled hole is a lava trench. The finale.
 
 Three laps, eight karts, a chequered finish arch you can cross first —
-and a championship table across all three circuits.
+and a championship table across all four circuits.
 
 ## How a road crew races
 
@@ -55,6 +59,16 @@ and a championship table across all three circuits.
   a **tailwind** lifting every kart's top speed, an **oil rain**
   slicking the road ahead of the leader, or an **ink fountain**
   refilling your laying ink 2.6× faster.
+- **Roadmaster combos** — the system on top of the system. Lay PERFECT
+  tiles back to back and the chain climbs **×2 → ×3 → ×4 → ×5** (capped):
+  every rung banks combo score (100 × multiplier) and **refunds ink** —
+  +6/+12/+18/+24 — so a hot hand literally lays faster and can chase
+  the next gap sooner. Lay a wrong tile, bounce through an unfilled
+  gap, or let the 14-second combo window run out and the chain breaks
+  (a portal blink holds it without climbing). The HUD pill shows the
+  multiplier, score and draining window; the results story records
+  your best Roadmaster and combo score, and your best perfect streak
+  feeds the cup's style bonuses.
 - **Drift chains** — consecutive perfect bends multiply the boost.
   Break the chain with a rough fit and it is gone.
 - **Items** — drive through ? crates: **Turbo Berry** (speed),
@@ -66,7 +80,8 @@ and a championship table across all three circuits.
   nerve holds.
 - **The shell** — title with a live demo race, track cards, how-to-play,
   countdown on the grid, pause, results podium with stars, your race
-  story (tiles laid, perfect fits, best drift chain, portals blinked,
+  story (tiles laid, perfect fits, best drift chain, best Roadmaster
+  and combo score, portals blinked,
   best lap, ghost beaten, lap weather, coins) and championship points.
 - **Sound** — all synthesized with WebAudio: the puttering engine, the
   thunk of a tile landing, drift squeals, coin chimes, item jingles and
@@ -77,7 +92,7 @@ and a championship table across all three circuits.
 
 ![The grid — eight karts under the FINISH arch on Sunny Meadows, countdown running, road hand dealt](screenshots/2-the-grid.jpg)
 
-![Neon launch — final lap at Neon Harbor, airborne off a laid ramp, next gap calling for a Right Bend, rivals spinning and shielded behind](screenshots/3-neon-launch.jpg)
+![Neon launch — final lap at Neon Harbor, airborne off a laid ramp, ROADMASTER ×3 combo running, next gap calling for a Right Bend, rivals spinning and shielded behind](screenshots/3-neon-launch.jpg)
 
 ![The winning road — podium, three stars, standings with championship points and the story of the race](screenshots/4-winning-road.jpg)
 
@@ -97,12 +112,12 @@ Hand in the entry the way the grader does:
 
 ```sh
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-node tests/selftest.mjs   # 101 checks: full races on all three circuits
+node tests/selftest.mjs   # 227 checks: full races on all four circuits
 ```
 
 ## Championship Cup 铺路杯 and Garage 车库
 
-Press **C** for the Championship Cup: the three circuits back to back
+Press **C** for the Championship Cup: the four circuits back to back
 as one championship against seven named rivals （墨拉， 包子， 维克斯，
 托马斯， 雪， 戈多 and reigning holder 阿达）. Finishing positions pay
 25-18-15-12-10-8-6-4, and style bonuses stack on top — perfect-tile
@@ -125,8 +140,9 @@ the kart wearing exactly what you picked, and the build persists in
 - `main.ts` — preflight + copies `game/` and `screenshots/` to the output
   and writes `dossier.json` with the vendored kit library.
 - `game/src/sim.js` — the race itself, DOM-free: tile hand, ink, gap
-  quality, drift chains, AI rivals, items, laps, standings.
-- `game/src/tracks.js` — the three circuits as arc-length splines with
+  quality, Roadmaster combos, drift chains, AI rivals, items, laps,
+  standings.
+- `game/src/tracks.js` — the four circuits as arc-length splines with
   their gap maps.
 - `game/src/render.js` — the world: kerbed tarmac, gap zones with
   wanted-shape signs, laid tiles, placement ghost, karts, finish arch.

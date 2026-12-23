@@ -7,9 +7,12 @@
 // The player holds a hand of three road tiles — straight slab, left and
 // right bends, boost strip, launch ramp, portal tile — spends ink to lay one into
 // the gap ahead, and lives with the result: perfect bends chain drift
-// boosts, a wrong-way bend wobbles, no tile means bouncing across the
-// rough, and a tile laid too early also helps the seven rivals behind.
-// Three circuits (Sunny Meadows, Sunset Dunes, Neon Harbor), three laps,
+// boosts, perfect lays back to back climb the Roadmaster combo (x2-x5,
+// combo score + ink refunds; a wrong tile, a bare gap or dawdling
+// breaks it), a wrong-way bend wobbles, no tile means bouncing across
+// the rough, and a tile laid too early also helps the seven rivals.
+// Four circuits (Sunny Meadows, Sunset Dunes, Neon Harbor, Volcano
+// Ridge over live lava), three laps,
 // eight karts, item crates (Turbo Berry, Slick Oil, Bubble Shield,
 // Coin Magnet), coins, a championship table and synthesized sound.
 //
@@ -33,9 +36,9 @@ const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const ENTRY = {
   title: 'Lay the Road',
   mechanism: "You don't steer the kart. You lay the road under it: fill the gaps ahead from a hand of road tiles while your kart charges at full speed.",
-  tracks: ['Sunny Meadows', 'Sunset Dunes', 'Neon Harbor'],
+  tracks: ['Sunny Meadows', 'Sunset Dunes', 'Neon Harbor', 'Volcano Ridge'],
   controls: '1/2/3 pick a road tile, R flips a bend, click a gap or Space to lay it, A/D nudges your lane, E uses the item, P pause, M mute',
-  systems: 'tile hand + ink economy, gap-shape matching, drift chains, free boost/ramp/portal pads (portal tiles blink you over gaps), best-lap ghost kart with live delta, per-lap weather (tailwind / oil rain / ink fountain), 7 rubber-banded AI rivals, item crates with comeback weighting, oil/shield/magnet, coins, minimap, standings tower, stars and championship points',
+  systems: 'tile hand + ink economy, gap-shape matching, Roadmaster combos (consecutive perfect lays climb x2-x5, paying combo score and ink refunds; wrong tile / bare gap / timeout breaks the chain), drift chains, free boost/ramp/portal pads (portal tiles blink you over gaps), best-lap ghost kart with live delta, per-lap weather (tailwind / oil rain / ink fountain), 7 rubber-banded AI rivals, item crates with comeback weighting, oil/shield/magnet, coins, minimap, standings tower, stars and championship points',
 };
 
 function listFiles(dir: string, prefix = ''): string[] {

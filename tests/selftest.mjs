@@ -14,6 +14,7 @@ import {
   createRace, stepRace, placeTile, rotateTile, useItem, grantItem,
   standings, playerPosition, nextGap, tileQuality, starsFor,
   ghostAt, bestLapTime, rollWeather, inkRegenRate, WEATHER,
+  comboMult, comboInkRefund, COMBO_MAX_MULT, COMBO_WINDOW,
   LAPS, GAP_LEN, INK_COST, POINTS_TABLE,
   PORTAL_PAD_JUMP, PORTAL_GAP_JUMP,
 } from '../game/src/sim.js';
@@ -64,7 +65,11 @@ for (const def of TRACKS) {
     def.gaps.every(([f], i) => i === 0 || f > def.gaps[i - 1][0]));
   check(`${def.id}: lapDelta wraps`, near(lapDelta(track, 10, track.length - 10), -20, 0.01));
 }
-check('three tracks', TRACKS.length === 3);
+check('four tracks', TRACKS.length === 4);
+check('volcano: nine gaps a lap', TRACKS[3].id === 'volcano' &&
+  TRACKS[3].gaps.length === 9 && TRACKS[3].difficulty === 4);
+check('volcano: lava theme + straight gap', TRACKS[3].decor === 'volcano' &&
+  TRACKS[3].gaps.some(([, want]) => want === 'straight'));
 
 // ---- tile quality matrix ----------------------------------------------------
 check('quality: exact match perfect', tileQuality('curveL', 'curveL') === 'perfect');
@@ -299,7 +304,7 @@ function autoPlay(trackIndex, seed) {
   }
   return race;
 }
-for (let t = 0; t < 3; t++) {
+for (let t = 0; t < TRACKS.length; t++) {
   const race = autoPlay(t, 1000 + t);
   check(`track ${t}: race finishes`, race.phase === 'finished');
   check(`track ${t}: player ran ${LAPS} laps`,
@@ -485,9 +490,10 @@ check('quality: straight on portal gap plain', tileQuality('portal', 'straight')
     RIVALS.every((r) => r.name && r.personality && r.catchphrase));
   check('cup: eight drivers with player', DRIVERS.length === 8 &&
     DRIVERS[0].id === PLAYER_ID);
-  check('cup: three rounds over three tracks',
-    CUP_ROUNDS.length === 3 &&
-    new Set(CUP_ROUNDS.map((r) => r.trackIndex)).size === 3);
+  check('cup: four rounds over four tracks',
+    CUP_ROUNDS.length === 4 &&
+    new Set(CUP_ROUNDS.map((r) => r.trackIndex)).size === 4 &&
+    CUP_ROUNDS[3].trackIndex === 3);
   check('cup: points table descends', CUP_POINTS.length === 8 &&
     CUP_POINTS.every((p, i) => i === 0 || p < CUP_POINTS[i - 1]));
   check('cup: position points', pointsForPosition(1) === 25 &&
@@ -526,8 +532,11 @@ check('quality: straight on portal gap plain', tileQuality('portal', 'straight')
   cup = recordRound(cup, [...order].reverse(),
     simulateRivalStats(2, 42));
   cup = recordRound(cup, order, simulateRivalStats(3, 42));
-  check('cup: finished after three rounds', cup.finished &&
-    cup.results.length === 3 && !!cup.championId);
+  check('cup: not finished after three rounds', !cup.finished &&
+    cup.round === 4);
+  cup = recordRound(cup, order, simulateRivalStats(4, 42));
+  check('cup: finished after four rounds', cup.finished &&
+    cup.results.length === 4 && !!cup.championId);
   check('cup: champion tops standings',
     cupStandings(cup)[0].id === cup.championId);
   check('cup: no points left when finished',
@@ -640,6 +649,86 @@ check('quality: straight on portal gap plain', tileQuality('portal', 'straight')
   drawGarageKart(stubCtx, { ...red, wingId: 'banner', stickerId: 'cat',
     tyreId: 'gold' }, 180, 110, 1);
   check('garage: preview painter draws', painted > 30);
+}
+
+// ---- Roadmaster combos ---------------------------------------------------------------
+{
+  check('combo: multiplier ladder caps at x5',
+    comboMult(0) === 0 && comboMult(1) === 1 && comboMult(2) === 2 &&
+    comboMult(5) === COMBO_MAX_MULT && comboMult(9) === COMBO_MAX_MULT);
+  check('combo: ink refund grows per rung',
+    comboInkRefund(1) === 0 && comboInkRefund(2) === 6 &&
+    comboInkRefund(3) === 12 && comboInkRefund(4) === 18 &&
+    comboInkRefund(5) === 24);
+  const layAt = (race, gap, kind) => {
+    race.player.s = gap.sStart - 400; race.player.total = gap.sStart - 400;
+    race.hand[0] = kind; race.ink = 100; race.cooldown = 0;
+    return placeTile(race, 0, gap.id);
+  };
+  // climb x1 -> x5, cap holds, score + ink refund bank each rung
+  const race = createRace(3, 20261223, { skipCountdown: true });
+  const refunds = [];
+  for (let i = 0; i < 6; i++) {
+    const res = layAt(race, race.gaps[i], race.gaps[i].want);
+    check(`combo: perfect lay ${i + 1} accepted`, res.ok && res.quality === 'perfect');
+    refunds.push(res.combo.refund);
+  }
+  check('combo: multiplier climbed to cap', race.combo.mult === 5 &&
+    race.combo.count === 6 && race.combo.best === 5);
+  check('combo: refunds paid per rung', refunds.join() === '0,6,12,18,24,24');
+  check('combo: score banks 100 per rung',
+    race.combo.score === 100 + 200 + 300 + 400 + 500 + 500);
+  check('combo: ink refunded on top of cost',
+    race.ink === 100 - INK_COST + 24);
+  check('combo: best streak feeds cup stats', race.player.bestStreak === 6);
+  check('combo: roadmaster event fired',
+    race.events.some((e) => e.type === 'roadmaster' && e.mult === 5));
+  // a wrong tile breaks the chain on the spot; best/score survive
+  const wrong = layAt(race, race.gaps[6], 'curveL');   // gap wants straight
+  check('combo: wrong tile is rough', wrong.ok && wrong.quality === 'rough');
+  check('combo: wrong tile breaks chain', race.combo.count === 0 &&
+    race.combo.mult === 0 && race.combo.broken === 1);
+  check('combo: best and score survive the break',
+    race.combo.best === 5 && race.combo.score === 2000);
+  // portal blink is neutral: holds the chain without climbing
+  const race2 = createRace(3, 777, { skipCountdown: true });
+  layAt(race2, race2.gaps[0], race2.gaps[0].want);
+  layAt(race2, race2.gaps[1], race2.gaps[1].want);
+  check('combo: chain at x2', race2.combo.mult === 2);
+  const blink = layAt(race2, race2.gaps[2], 'portal');
+  check('combo: portal blink holds chain', blink.quality === 'portal' &&
+    race2.combo.count === 2 && race2.combo.mult === 2);
+  // bouncing through an unfilled gap breaks the chain
+  const race3 = createRace(0, 888, { skipCountdown: true });
+  layAt(race3, race3.gaps[1], race3.gaps[1].want);
+  layAt(race3, race3.gaps[2], race3.gaps[2].want);
+  check('combo: chain built before bare gap', race3.combo.mult === 2);
+  const bare = race3.gaps[3];
+  race3.player.total = bare.sStart - 130; race3.player.s = bare.sStart - 130;
+  race3.player.speed = 310; race3.player.lane = race3.player.laneTarget = 0;
+  for (let i = 0; i < 60 * 3 && race3.combo.count > 0; i++)
+    stepRace(race3, 1 / 60, {});
+  check('combo: unfilled gap breaks chain', race3.combo.count === 0 &&
+    race3.events.some((e) => e.type === 'roadmaster-break' &&
+      e.reason === 'unfilled-gap'));
+  // letting the window run out breaks the chain (timeout)
+  const race4 = createRace(0, 999, { skipCountdown: true });
+  race4.weather = { kind: 'calm', lap: 1 };
+  for (const gap of race4.gaps) layAt(race4, gap, gap.want);
+  check('combo: chain live before timeout', race4.combo.count === 5);
+  race4.player.total = 100; race4.player.s = 100; race4.player.speed = 300;
+  race4.player.lane = race4.player.laneTarget = 0;
+  for (let i = 0; i < 60 * (COMBO_WINDOW + 2) && race4.combo.count > 0; i++)
+    stepRace(race4, 1 / 60, {});
+  check('combo: timeout breaks chain', race4.combo.count === 0 &&
+    race4.events.some((e) => e.type === 'roadmaster-break' &&
+      e.reason === 'timeout'));
+  // volcano is a real, finishable circuit (autoPlay covers all tracks too)
+  const volc = autoPlay(3, 1003);
+  check('volcano: race finishes', volc.phase === 'finished' &&
+    volc.finalStandings?.length === 8);
+  check('volcano: combo scored during race', volc.combo.score > 0 &&
+    volc.combo.best >= 1);
 }
 
 // ---- offline: no network calls in the game -----------------------------------------

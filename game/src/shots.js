@@ -1,9 +1,9 @@
 // shots.js — frozen moments for the four screenshots (?shot=1..4).
 //
 // Each preset builds a real race through the same sim the game plays,
-// then poses it: the cover frame (lap 2, POS 1/8, charging a just-laid
-// bend tile with the finish arch ahead, seven rivals and the best-lap
-// ghost behind, a portal tile in hand under a tailwind), the starting
+// then poses it: the cover frame (Volcano Ridge lap 2, POS 1/8, charging
+// a just-laid ramp tile over the lava with the finish arch ahead,
+// ROADMASTER x4 banner up, seven rivals behind), the starting
 // grid under the arch, a neon-harbour ramp launch on the final lap, and
 // the results podium. Real renders of the game's own code.
 
@@ -20,69 +20,76 @@ function poseKart(race, kart, total, lane, speed = 305) {
   kart.lap = Math.min(3, Math.floor(Math.max(0, total) / L) + 1);
 }
 
-// 1 — COVER: Sunset Dunes, lap 2, leading, a Left Bend tile just laid
-// into the last gap with the finish arch beyond it, boost-pad ghost
-// previewed, seven rivals strung out behind, item crates alongside.
+// 1 — COVER: Volcano Ridge, lap 2, leading, a Right Bend tile just
+// laid PERFECT over the lava, ROADMASTER x4 banner up, the next gap
+// ahead still open and signed with a ramp tile ghost-previewed into
+// it, seven rivals strung out behind. The laying hand is mid-action.
 function shotCover() {
-  const race = createRace(1, 20261222, { skipCountdown: true });
+  const race = createRace(3, 20261223, { skipCountdown: true });
   const L = race.track.length;
-  race.time = 47.3;
-  const playerTotal = L + 0.912 * L;
-  poseKart(race, race.player, playerTotal, -0.1, 442);
+  race.time = 52.6;
+  const lastGap = race.gaps[0];            // 0.08 curveR, fresh-laid
+  const playerTotal = L + lastGap.sStart - 215;
+  poseKart(race, race.player, playerTotal, -0.38, 448);
   race.player.boostT = 1.4;
   race.player.driftChain = 2;
-  race.player.bestChain = 2;
-  race.player.coins = 17;
+  race.player.bestChain = 3;
+  race.player.coins = 21;
   race.player.item = 'berry';
-  race.player.tilesLaid = 9;
-  race.player.perfects = 6;
-  const behind = [58, 112, 172, 238, 308, 384, 466];
-  const lanes = [0.45, -0.5, 0.15, -0.65, 0.6, -0.2, 0.35];
+  race.player.tilesLaid = 13;
+  race.player.perfects = 11;
+  race.player.bestStreak = 4;
+  // the Roadmaster chain that the fresh tile just extended to x4
+  race.combo = { count: 4, mult: 4, best: 4, score: 1000, timer: 11.5,
+    lastRefund: 18, broken: 1 };
+  const behind = [54, 108, 166, 228, 294, 364, 438];
+  const lanes = [0.55, -0.55, 0.2, -0.65, 0.62, -0.25, 0.38];
   race.karts.slice(1).forEach((kart, i) => {
     poseKart(race, kart, playerTotal - behind[i], lanes[i], 318 - i * 7);
   });
   race.karts[2].boostT = 0.8;
   race.karts[4].shieldT = 5;
-  // the bend ahead: just laid, still glowing fresh
-  const bendGap = race.gaps[6];            // 0.93 curveL
-  bendGap.placed = { kind: 'curveL', quality: 'perfect', fresh: 1 };
-  // every earlier gap this lap was laid too — the road behind is whole
+  // the ramp ahead: just laid, still glowing fresh, a perfect fit
+  lastGap.placed = { kind: 'curveR', quality: 'perfect', fresh: 1 };
+  // gaps behind were laid too; the ramp gap ahead is still open, signed,
+  // with the selected ramp tile ghost-previewed into it — mid-decision
   for (const gap of race.gaps)
-    if (!gap.placed) gap.placed = { kind: gap.want, quality: 'perfect', fresh: 0 };
-  race.gaps[5].placed.fresh = 0.4;
-  race.hand = ['curveR', 'boost', 'portal'];
-  race.selected = 1;
-  race.ink = 68;
-  // lap-2 tailwind + the best-lap ghost trailing the player by ~90m:
-  // pose a recorded lap whose samples put the ghost just behind.
+    if (gap.id !== 1 && !gap.placed)
+      gap.placed = { kind: gap.want, quality: 'perfect', fresh: 0 };
+  race.gaps[8].placed.fresh = 0.4;
+  race.hand = ['ramp', 'boost', 'portal'];
+  race.selected = 0;
+  race.ink = 84;                           // cost paid, +18 combo refund banked
+  // lap-2 tailwind + the best-lap ghost trailing the player:
   race.weather = { kind: 'tailwind', lap: 2 };
   race.weatherLog = [{ lap: 1, kind: 'calm' }, { lap: 2, kind: 'tailwind' }];
-  race.lapTimes = [31.8];
+  race.lapTimes = [33.4];
   const ghostSamples = [];
   for (let i = 0; i <= 60; i++) {
     const f = i / 60;
     ghostSamples.push({
-      t: f * 31.8,
+      t: f * 33.4,
       s: (f * L) % L,
       lane: Math.sin(f * 9) * 0.35,
     });
   }
-  race.ghost.best = { lapTime: 31.8, samples: ghostSamples };
-  race.ghost.lapStartT = race.time - 31.8 * (0.912 * L - 42) / L;
-  race.ghost.delta = 42;
-  race.message = 'DRIFT CHAIN ×2 — BOOST!';
-  race.messageT = 2;
+  race.ghost.best = { lapTime: 33.4, samples: ghostSamples };
+  race.ghost.lapStartT = race.time - 33.4 * (lastGap.sStart - 215 - 125) / L;
+  race.ghost.delta = 125;
+  race.message = '';
+  race.messageT = 0;
   clearFx();
-  const tilePos = pointAt(race.track, bendGap.sStart + 60, 0);
+  const tilePos = pointAt(race.track, lastGap.sStart + 60, 0);
   spawnFx(tilePos.x, tilePos.y, 'spark', '#ffd23f');
-  spawnFloater(tilePos.x, tilePos.y - 96, 'PERFECT FIT!', '#ffd23f');
+  spawnFx(tilePos.x, tilePos.y, 'spark', '#ff8c42');
+  spawnFloater(tilePos.x, tilePos.y + 92, 'PERFECT FIT!', '#ffd23f');
   const p = pointAt(race.track, race.player.s, race.player.lane);
   spawnFx(p.x - Math.cos(p.angle) * 40, p.y - Math.sin(p.angle) * 40, 'smoke', '#ffffff');
-  const focus = pointAt(race.track, 0.948 * L, 0);
+  const focus = pointAt(race.track, race.player.s + 130, 0);
   return {
     race, screen: 'race', time: 12.4,
-    cam: { x: focus.x, y: focus.y, scale: 0.70 },
-    ghost: { atS: 0.972 * L, kind: 'boost' },
+    cam: { x: focus.x, y: focus.y, scale: 0.86 },
+    ghost: { gapId: 1, kind: 'ramp' },
   };
 }
 
@@ -137,6 +144,8 @@ function shotHarbor() {
     { lap: 3, kind: 'inkfountain' }];
   race.lapTimes = [34.2, 32.9];
   race.player.portalsUsed = 1;
+  race.combo = { count: 3, mult: 3, best: 3, score: 600, timer: 9.2,
+    lastRefund: 12, broken: 2 };
   const harborGhost = [];
   for (let i = 0; i <= 60; i++) {
     const f = i / 60;
@@ -179,6 +188,8 @@ function shotResults() {
   race.player.perfects = 10;
   race.player.bestChain = 4;
   race.player.portalsUsed = 2;
+  race.combo = { count: 0, mult: 0, best: 4, score: 1600, timer: 0,
+    lastRefund: 0, broken: 2 };
   race.lapTimes = [27.9, 25.6, 24.9];
   race.ghost.beaten = 2;
   race.weatherLog = [{ lap: 1, kind: 'tailwind' }, { lap: 2, kind: 'inkfountain' },

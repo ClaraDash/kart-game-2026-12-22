@@ -240,6 +240,26 @@ export function drawHud(ctx, race, ui = {}) {
   }
   if (race.player.driftChain >= 1)
     text(ctx, `DRIFT CHAIN ×${race.player.driftChain} 🔥`, 34, VIEW_H - 168, 17, '#ff9f1c');
+  // Roadmaster combo pill: one restrained banner under the race message,
+  // flame + multiplier + score + the ink the next perfect would refund,
+  // with the combo window draining as a thin bar along its base.
+  const combo = race.combo;
+  if (combo && combo.count >= 1) {
+    const label = combo.mult >= 2
+      ? `🔥 ROADMASTER ×${combo.mult} · ${combo.score} pts`
+      : '🔥 ROADMASTER — lay another PERFECT for ×2';
+    ctx.font = '900 20px system-ui, sans-serif';
+    const pw = Math.min(560, ctx.measureText(label).width + 44);
+    const px = VIEW_W / 2 - pw / 2, py = 186;
+    const heat = ['#7a4a21', '#e07b39', '#ff6b35', '#ff5722', '#e64545'][combo.mult - 1] || '#e64545';
+    panel(ctx, px, py, pw, 40, 'rgba(36,18,10,0.88)');
+    ctx.strokeStyle = heat; ctx.lineWidth = 3;
+    rrPath(ctx, px, py, pw, 40, 14); ctx.stroke();
+    text(ctx, label, VIEW_W / 2, py + 19, 20, '#ffd23f', 'center', 900);
+    const frac = Math.max(0, Math.min(1, combo.timer / 14));
+    ctx.fillStyle = heat;
+    if (frac > 0.02) { rrPath(ctx, px + 8, py + 33, (pw - 16) * frac, 4, 2); ctx.fill(); }
+  }
   drawMinimap(ctx, race);
   drawStandings(ctx, race);
   drawHand(ctx, race, time);
@@ -337,6 +357,8 @@ export function drawHelp(ctx) {
       'the gap — or press Space to lay into the next gap. Ink limits your pace.'],
     ['🎯', 'Exact match = PERFECT. Perfect bends chain DRIFT BOOSTS; a perfect',
       'ramp launches you; a wrong-way bend wobbles; no tile = rough bouncing.'],
+    ['🔥', 'ROADMASTER COMBOS: perfect lays in a row climb ×2→×5, paying combo',
+      'score and refunding ink each rung. Wrong tile, bare gap or dawdling breaks it.'],
     ['🌀', 'PORTAL tiles are rare: laid in any gap they blink you clean over it,',
       'laid on plain road they are a 260m shortcut — for rivals too. Lay late!'],
     ['👻', 'Your best lap returns as a GHOST kart racing beside you next lap.',
@@ -346,10 +368,10 @@ export function drawHelp(ctx) {
     ['❓', 'Drive through ? crates for items: Turbo Berry, Slick Oil,',
       'Bubble Shield, Coin Magnet. Coins and stars reward the brave line.'],
     ['🏁', '3 laps, 8 karts. A/D only nudges your lane — your hand is the',
-      'steering wheel. Finish first across all 3 tracks for the cup.'],
+      'steering wheel. Finish first across all 4 tracks for the cup.'],
   ];
   rows.forEach((row, i) => {
-    const y = 178 + i * 54;
+    const y = 172 + i * 50;
     text(ctx, row[0], VIEW_W / 2 - 380, y + 12, 32, '#ffffff', 'center');
     text(ctx, row[1], VIEW_W / 2 - 336, y, 18, '#ffffff', 'left', 700);
     text(ctx, row[2], VIEW_W / 2 - 336, y + 25, 18, 'rgba(255,255,255,0.85)', 'left', 600);
@@ -359,8 +381,8 @@ export function drawHelp(ctx) {
 
 // Track-card geometry for the title screen (shared with app.js clicks).
 export function trackCardRects() {
-  const w = 330, h = 168, gap = 26;
-  const x0 = VIEW_W / 2 - (w * 3 + gap * 2) / 2;
+  const w = 292, h = 168, gap = 18;
+  const x0 = VIEW_W / 2 - (w * TRACKS.length + gap * (TRACKS.length - 1)) / 2;
   return TRACKS.map((_, i) => ({ x: x0 + i * (w + gap), y: 408, w, h }));
 }
 
@@ -423,14 +445,14 @@ export function drawTitle(ctx, ui) {
     ctx.beginPath();
     const pts = def.points;
     pts.forEach(([px, py], j) => {
-      const mx = r.x + r.w / 2 + px * 0.115;
+      const mx = r.x + r.w / 2 + px * 0.10;
       const my = r.y + 40 + py * 0.052;
       if (j === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
     });
     ctx.closePath(); ctx.stroke();
     text(ctx, `${def.name} ${def.cn}`, r.x + r.w / 2, r.y + r.h - 74, 21, '#ffffff', 'center', 900);
     text(ctx, def.tagline, r.x + r.w / 2, r.y + r.h - 46, 13.5, 'rgba(255,255,255,0.9)', 'center', 600);
-    text(ctx, `${'★'.repeat(def.difficulty)}${'☆'.repeat(3 - def.difficulty)}  ${def.gaps.length} gaps/lap · 3 laps · 8 karts`,
+    text(ctx, `${'★'.repeat(def.difficulty)}${'☆'.repeat(Math.max(0, 4 - def.difficulty))}  ${def.gaps.length} gaps/lap · 3 laps · 8 karts`,
       r.x + r.w / 2, r.y + r.h - 20, 14, '#ffd23f', 'center', 800);
     ctx.restore();
   });
@@ -503,6 +525,8 @@ export function drawResults(ctx, race, ui = {}) {
     ['Tiles laid', String(p.tilesLaid)],
     ['Perfect fits', String(p.perfects)],
     ['Best drift chain', `×${p.bestChain}`],
+    ['🔥 Best Roadmaster', `×${race.combo?.best ?? 0}`],
+    ['Roadmaster score', String(race.combo?.score ?? 0)],
     ['🌀 Portals blinked', String(p.portalsUsed)],
     ['👻 Ghost beaten', `${race.ghost.beaten}×`],
     ['Lap weather', weatherStory],
@@ -511,10 +535,10 @@ export function drawResults(ctx, race, ui = {}) {
   if (ui.championship)
     story.push(['🏆 Championship', `${ui.championship.points[0] ?? 0} pts`]);
   story.forEach(([label, value], i) => {
-    const ry = 434 + i * 18.5;
-    text(ctx, label, VIEW_W / 2 - 430, ry, 16.5,
+    const ry = 430 + i * 16.5;
+    text(ctx, label, VIEW_W / 2 - 430, ry, 15.5,
       i === 0 ? '#ffd23f' : 'rgba(255,255,255,0.85)', 'left', i === 0 ? 900 : 700);
-    text(ctx, value, VIEW_W / 2 - 190, ry, 16.5, '#ffffff', 'right', 800);
+    text(ctx, value, VIEW_W / 2 - 190, ry, 15.5, '#ffffff', 'right', 800);
   });
   text(ctx, 'ENTER — next track      R — race again      Esc — title',
     VIEW_W / 2, 652, 19, '#7df9ff', 'center', 800);

@@ -75,7 +75,7 @@ export function setEngine(speedRatio, racing) {
   engineGain.gain.setTargetAtTime(racing ? 0.045 : 0, t, 0.12);
 }
 
-export function playEvent(type) {
+export function playEvent(type, opt = 0) {
   if (!audioCtx) return;
   switch (type) {
     case 'place': noiseBurst(0.12, 0.25, 500); tone(140, 0.14, 'triangle', 0.25, 70); break;
@@ -98,6 +98,14 @@ export function playEvent(type) {
     case 'count': tone(440, 0.16, 'square', 0.14); break;
     case 'go': tone(880, 0.4, 'square', 0.16); break;
     case 'finish': [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.32, 'triangle', 0.2, null, i * 0.13)); break;
+    case 'roadmaster': {
+      // pitch climbs with the multiplier rung (opt = mult 2..5)
+      const base = 620 + Math.max(0, opt - 2) * 160;
+      tone(base, 0.14, 'triangle', 0.2, base * 1.5);
+      tone(base * 1.5, 0.18, 'sine', 0.16, null, 0.07);
+      break;
+    }
+    case 'roadmaster-break': tone(420, 0.3, 'square', 0.1, 160); break;
     case 'click': tone(700, 0.05, 'square', 0.07); break;
     default: break;
   }

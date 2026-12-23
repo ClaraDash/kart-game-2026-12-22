@@ -1,4 +1,4 @@
-// tracks.js — the three circuits of Lay the Road 《铺路狂飙》.
+// tracks.js — the four circuits of Lay the Road 《铺路狂飙》.
 //
 // A circuit is a closed Catmull-Rom spline through hand-placed control
 // points, resampled by arc length so "s" (distance along the road) is the
@@ -74,6 +74,24 @@ export const TRACKS = [
       [0.85, 'boost'], [0.94, 'curveR']],
     itemRows: [0.05, 0.30, 0.56, 0.80],
     coinArcs: [0.17, 0.43, 0.68, 0.90],
+  },
+  {
+    id: 'volcano',
+    name: 'Volcano Ridge',
+    cn: '火山脊',
+    tagline: 'Basalt switchbacks over live lava.',
+    difficulty: 4,
+    sky: '#3d1f1a', ground: '#2e2420', groundAlt: '#241b17',
+    road: '#4b4038', roadEdge: '#ffb703', kerbA: '#ff5722', kerbB: '#f7e8d0',
+    decor: 'volcano', accent: '#ff6b35',
+    points: [[0, -680], [480, -620], [780, -340], [560, -80], [840, 220],
+      [620, 560], [180, 470], [-80, 720], [-520, 640], [-760, 300],
+      [-480, 20], [-820, -260], [-620, -600], [-300, -740]],
+    gaps: [[0.08, 'curveR'], [0.18, 'ramp'], [0.28, 'curveL'],
+      [0.38, 'boost'], [0.48, 'portal'], [0.58, 'curveR'],
+      [0.68, 'straight'], [0.78, 'curveL'], [0.90, 'ramp']],
+    itemRows: [0.04, 0.24, 0.44, 0.64, 0.84],
+    coinArcs: [0.13, 0.33, 0.53, 0.73, 0.93],
   },
 ];
 

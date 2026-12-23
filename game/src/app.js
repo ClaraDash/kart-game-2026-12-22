@@ -11,7 +11,7 @@
 
 import { createRace, stepRace, placeTile, rotateTile, useItem,
   nextGap, POINTS_TABLE, GAP_LEN, WEATHER, standings } from './sim.js';
-import { pointAt, lapDelta } from './tracks.js';
+import { TRACKS, pointAt, lapDelta } from './tracks.js';
 import { drawWorld, cameraFor, spawnFx, spawnFloater, VIEW_W, VIEW_H } from './render.js';
 import { drawHud, drawTitle, drawHelp, drawCountdown, drawPause,
   drawResults, handCardRects, trackCardRects } from './hud.js';
@@ -203,6 +203,16 @@ function drainEvents() {
         break;
       }
       case 'place-pad': playEvent('place-pad'); break;
+      case 'roadmaster':
+        if (ev.mult >= 2) {
+          playEvent('roadmaster', ev.mult);
+          spawnFx(p.x, p.y - 30, 'spark', '#ff8c42');
+          spawnFloater(p.x, p.y - 92, `🔥 ×${ev.mult} +${ev.refund} INK`, '#ff9f1c');
+        }
+        break;
+      case 'roadmaster-break':
+        if (ev.wasMult >= 2) playEvent('roadmaster-break');
+        break;
       case 'portal':
         playEvent('launch');
         spawnFx(p.x, p.y, 'portal');
@@ -270,9 +280,9 @@ window.addEventListener('keydown', (e) => {
     if (key === 'enter') { playEvent('click'); startRace(ui.trackIndex); }
     else if (key === 'h') ui.screen = 'help';
     else if (key === 'arrowleft' || key === 'a') {
-      ui.trackIndex = (ui.trackIndex + 2) % 3; startDemo();
+      ui.trackIndex = (ui.trackIndex + TRACKS.length - 1) % TRACKS.length; startDemo();
     } else if (key === 'arrowright' || key === 'd') {
-      ui.trackIndex = (ui.trackIndex + 1) % 3; startDemo();
+      ui.trackIndex = (ui.trackIndex + 1) % TRACKS.length; startDemo();
     }
     return;
   }
@@ -281,7 +291,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (ui.screen === 'results') {
-    if (key === 'enter') startRace((ui.trackIndex + 1) % 3);
+    if (key === 'enter') startRace((ui.trackIndex + 1) % TRACKS.length);
     else if (key === 'r') startRace(ui.trackIndex);
     else if (key === 'escape') { ui.screen = 'title'; startDemo(); }
     return;

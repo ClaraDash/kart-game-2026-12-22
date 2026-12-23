@@ -1,6 +1,6 @@
 // cup.js — Championship Cup 铺路杯 for Lay the Road 《铺路狂飙》.
 //
-// The cup strings the three circuits into one sitting: race them back to
+// The cup strings the four circuits into one sitting: race them back to
 // back, bank championship points for every finishing position, and earn
 // style bonuses for the things only a road-layer can do — perfect tiles
 // in a row, beating your own best-lap ghost, and hopping through portal
@@ -92,8 +92,10 @@ export const CUP_ROUNDS = [
     note: 'Learn the field. Bank points, keep the ink flowing.' },
   { round: 2, trackIndex: 1, name: 'Middle Maze 中盘迷宫', laps: 3,
     note: 'Portals pay double here; Vex is already smiling.' },
-  { round: 3, trackIndex: 2, name: 'Finale Crown 决胜之冠', laps: 3,
-    note: 'Everything counts. The trophy is decided on this road.' },
+  { round: 3, trackIndex: 2, name: 'Neon Crown 霓虹之冠', laps: 3,
+    note: 'Night docks, black water. Hold your nerve — and your chain.' },
+  { round: 4, trackIndex: 3, name: 'Volcano Crown 火山之冠', laps: 3,
+    note: 'Nine gaps over live lava. Everything counts on this road.' },
 ];
 
 // Championship points for positions 1..8.
@@ -299,7 +301,7 @@ export function cupHeadline(cup) {
       : `${champ.name} takes the cup on ${table[0].points}; you finish P${myPlace} on ${me.points}.`;
   }
   if (cup.results.length === 0) {
-    return 'Three circuits, eight drivers, one trophy. Round 1 is waiting.';
+    return 'Four circuits, eight drivers, one trophy. Round 1 is waiting.';
   }
   const leader = table[0];
   const gap = leader.points - me.points;

@@ -12,7 +12,13 @@
 // Seven AI rivals race the same spline with rubber-banding, mistakes,
 // item boxes, oil slicks and comebacks of their own.
 //
-// Two systems ride on top of the road-laying:
+// Three systems ride on top of the road-laying:
+//   * ROADMASTER COMBOS — lay PERFECT tiles back to back and the chain
+//     climbs x2 -> x3 -> x4 -> x5 (capped). Every rung pays combo score
+//     and refunds ink, more at each rung, so a hot hand literally lays
+//     faster. Lay a wrong tile, bounce through an unfilled gap, or let
+//     the combo window run out without a perfect and the chain breaks.
+//     (A portal blink is neither perfect nor wrong: it holds the chain.)
 //   * BEST-LAP GHOST — every lap you drive is recorded; your fastest lap
 //     comes back next lap as a translucent ghost kart racing beside you,
 //     with a live metre delta in the HUD. Beat your own road.
@@ -34,6 +40,20 @@ export const POINTS_TABLE = [10, 8, 6, 5, 4, 3, 2, 1];
 export const PORTAL_PAD_JUMP = 260;  // arc units a portal pad blinks you
 export const PORTAL_GAP_JUMP = GAP_LEN + 170;
 export const GHOST_SAMPLE_DT = 0.1;  // ghost recording rate (seconds)
+export const COMBO_MAX_MULT = 5;     // Roadmaster multiplier cap (x5)
+export const COMBO_WINDOW = 14;      // seconds to lay the next perfect
+export const COMBO_SCORE = 100;      // combo points per multiplier rung
+
+// Multiplier for a chain of `count` consecutive perfect lays: the first
+// perfect starts the chain at x1, the second pays x2 ... capped at x5.
+export function comboMult(count) {
+  return count <= 0 ? 0 : Math.min(COMBO_MAX_MULT, count);
+}
+// Ink handed back when a perfect lands at multiplier `mult`: nothing for
+// the chain-starter, then +6/+12/+18/+24 — a hot hand lays faster.
+export function comboInkRefund(mult) {
+  return Math.max(0, mult - 1) * 6;
+}
 
 export const RACERS = [
   { name: 'YOU', color: '#ffcf3f', helmet: '#e64545', suit: '#2456c8' },
@@ -104,7 +124,7 @@ function makeKart(i, rng) {
     skill: i === 0 ? 1 : rng.range(0.90, 0.985),
     laneSeed: rng.range(0, Math.PI * 2),
     mistakeT: rng.range(6, 16), wobbleT: 0, gapMark: -1, padMark: -1,
-    driftChain: 0, bestChain: 0, tilesLaid: 0, perfects: 0,
+    driftChain: 0, bestChain: 0, tilesLaid: 0, perfects: 0, bestStreak: 0,
     portalsUsed: 0,
   };
 }
@@ -146,6 +166,9 @@ export function createRace(trackIndex = 0, seed = 1, opts = {}) {
       beaten: 0,           // times a lap beat the previous best
     },
     lapTimes: [],          // player's completed lap times, in order
+    // Roadmaster combo: consecutive perfect lays, multiplier, ink refunds
+    combo: { count: 0, mult: 0, best: 0, score: 0, timer: 0,
+      lastRefund: 0, broken: 0 },
   };
   resetPickups(race);
   for (let i = 0; i < 3; i++) race.hand.push(drawTile(race));
@@ -215,6 +238,39 @@ export function rotateTile(race, index = race.selected) {
   return true;
 }
 
+// A perfect tile just landed: climb the Roadmaster chain, bank combo
+// score, refund ink. Returns the rung reached (for HUD/tests).
+function awardCombo(race) {
+  const c = race.combo;
+  c.count++;
+  c.mult = comboMult(c.count);
+  c.best = Math.max(c.best, c.mult);
+  race.player.bestStreak = Math.max(race.player.bestStreak, c.count);
+  c.score += COMBO_SCORE * c.mult;
+  c.lastRefund = comboInkRefund(c.mult);
+  race.ink = Math.min(INK_MAX, race.ink + c.lastRefund);
+  c.timer = COMBO_WINDOW;
+  race.events.push({ type: 'roadmaster', count: c.count, mult: c.mult,
+    score: c.score, refund: c.lastRefund });
+  if (c.mult >= 2)
+    say(race, `\u{1F525} ROADMASTER \u00D7${c.mult} \u2014 +${c.lastRefund} INK!`);
+  return { count: c.count, mult: c.mult, score: c.score, refund: c.lastRefund };
+}
+
+// The chain breaks: a wrong tile, an unfilled gap, or the window ran out.
+export function breakCombo(race, reason) {
+  const c = race.combo;
+  if (!c || c.count === 0) return false;
+  const wasMult = c.mult;
+  c.count = 0; c.mult = 0; c.timer = 0; c.lastRefund = 0; c.broken++;
+  race.events.push({ type: 'roadmaster-break', reason, wasMult });
+  if (wasMult >= 2)
+    say(race, reason === 'timeout'
+      ? `ROADMASTER \u00D7${wasMult} FADED \u2014 lay perfect to keep it!`
+      : `ROADMASTER \u00D7${wasMult} BROKEN!`);
+  return true;
+}
+
 // Lay hand tile `index` into gap `gapId`, or as a free pad at arc `atS`.
 // Returns {ok, quality?} or {ok:false, reason}.
 export function placeTile(race, index, gapId = null, atS = null) {
@@ -249,7 +305,14 @@ export function placeTile(race, index, gapId = null, atS = null) {
   race.cooldown = PLACE_COOLDOWN;
   race.player.tilesLaid++;
   race.hand[index] = drawTile(race);
-  return { ok: true, quality };
+  // Roadmaster: a perfect lay climbs the chain (and refunds ink); a
+  // wrong tile breaks it on the spot. Portal blinks and free pads are
+  // neutral — they neither climb nor break the chain.
+  let combo = null;
+  if (quality === 'perfect') combo = awardCombo(race);
+  else if (quality !== null && quality !== 'portal')
+    breakCombo(race, 'wrong-tile');
+  return { ok: true, quality, combo };
 }
 
 export function standings(race) {
@@ -310,6 +373,7 @@ function crossGap(race, kart, gap) {
     const placed = gap.placed;
     if (!placed) {
       kart.driftChain = 0;
+      breakCombo(race, 'unfilled-gap');
       say(race, 'NO ROAD! Bouncing across the rough…');
       race.events.push({ type: 'offroad', gapId: gap.id });
       return;
@@ -348,22 +412,26 @@ function crossGap(race, kart, gap) {
       }
     } else if (placed.quality === 'launch') {
       kart.driftChain = 0;
+      breakCombo(race, 'rough-cross');
       if (placed.kind === 'ramp') kart.airT = 0.7;
       kart.boostT = Math.max(kart.boostT, 0.9);
       say(race, 'Rough launch, but rolling!');
       race.events.push({ type: 'launch' });
     } else if (placed.quality === 'wobble') {
       kart.driftChain = 0;
+      breakCombo(race, 'rough-cross');
       kart.speed *= 0.68; kart.wobbleT = 0.9;
       say(race, 'Wrong-way bend! Wobbling…');
       race.events.push({ type: 'wobble' });
     } else if (placed.quality === 'rough') {
       kart.driftChain = 0;
+      breakCombo(race, 'rough-cross');
       kart.speed *= 0.84;
       say(race, 'Rough fit — speed scrubbed.');
       race.events.push({ type: 'rough' });
     } else {
       kart.driftChain = 0;
+      breakCombo(race, 'rough-cross');
       say(race, 'Road is road. Keep laying!');
       race.events.push({ type: 'clean' });
     }
@@ -637,6 +705,11 @@ export function stepRace(race, dt, input = {}) {
   race.ink = Math.min(INK_MAX, race.ink + inkRegenRate(race) * dt);
   race.cooldown = Math.max(0, race.cooldown - dt);
   race.messageT = Math.max(0, race.messageT - dt);
+  // Roadmaster window: lay the next perfect before it runs out.
+  if (race.phase === 'race' && race.combo.count > 0) {
+    race.combo.timer -= dt;
+    if (race.combo.timer <= 0) breakCombo(race, 'timeout');
+  }
   for (const gap of race.gaps) if (gap.placed) gap.placed.fresh = Math.max(0, gap.placed.fresh - dt * 1.4);
   for (const pad of race.pads) pad.fresh = Math.max(0, pad.fresh - dt * 1.4);
   for (const box of race.boxes) {
